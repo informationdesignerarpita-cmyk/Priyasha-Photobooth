@@ -3,21 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#e7dcf7">
+  <meta name="theme-color" content="#e4d6f6">
   <meta name="description" content="A little digital photobooth: four photos, one strip.">
   <title>Photobooth</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📸</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div class="bg-confetti" id="bgConfetti" aria-hidden="true"></div>
+
   <header class="top">
     <div class="brand">
-      <p class="eyebrow">✦ Photobooth ✦</p>
+      <p class="sticker">📸 Photobooth</p>
       <h1 id="eventTitle">Priyasha's 28th</h1>
-      <p class="date" id="eventDate"></p>
+      <p class="date-pill" id="eventDate"></p>
     </div>
     <button class="btn soft small" id="editBtn" type="button" aria-label="Edit event title">
       <span aria-hidden="true">✎</span> Edit title
@@ -26,37 +28,47 @@
 
   <main class="layout">
     <!-- Booth -->
-    <section class="card booth" aria-label="Camera">
+    <section class="booth" aria-label="Camera">
+      <div class="marquee" aria-hidden="true">
+        <span class="bulbs"></span>
+        <span class="marquee-text">Strike a pose</span>
+        <span class="bulbs"></span>
+      </div>
+
       <div class="stage" id="stage">
         <video id="video" playsinline muted autoplay></video>
         <div class="stage-msg" id="stageMsg">
+          <p class="stage-emoji" aria-hidden="true">📷</p>
           <p id="stageMsgText">Allow camera access to start the booth.</p>
           <button class="btn primary" id="enableCamBtn" type="button">Turn on camera</button>
         </div>
         <div class="shot-label" id="shotLabel" hidden></div>
-        <div class="countdown" id="countdown" aria-live="assertive"></div>
+        <div class="countdown" id="countdown" aria-live="assertive"><b id="countNum"></b></div>
         <div class="flash" id="flash"></div>
         <div class="dots" id="dots" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       </div>
 
       <div class="controls">
-        <button class="btn primary big" id="startBtn" type="button">Start</button>
+        <button class="btn start" id="startBtn" type="button">Start</button>
         <button class="btn soft" id="flipBtn" type="button" hidden aria-label="Switch camera">⟲ Flip</button>
       </div>
-      <p class="hint">Tap <strong>Start</strong> (or press Space) · 3‑2‑1 · four photos · one strip</p>
+      <p class="hint">Tap <strong>Start</strong><span class="kbd-hint"> (or press Space)</span> · 3‑2‑1 · four photos · one strip</p>
     </section>
 
     <!-- Gallery -->
     <section class="card gallery" aria-label="Gallery">
       <div class="gallery-head">
-        <h2>Gallery <span class="count" id="count">0</span></h2>
+        <h2>The wall <span class="count" id="count">0</span></h2>
         <div class="gallery-actions">
           <button class="btn primary small" id="reelBtn" type="button">▶ Play Reel</button>
           <button class="btn soft small" id="exportBtn" type="button">⤓ Export reel</button>
         </div>
       </div>
       <div class="grid" id="grid"></div>
-      <p class="empty" id="empty">No strips yet. Your photo strips will appear here.</p>
+      <div class="empty" id="empty">
+        <p class="empty-emoji" aria-hidden="true">🎈</p>
+        <p>No strips yet. Be the first!</p>
+      </div>
       <div class="gallery-foot">
         <button class="link-btn" id="clearBtn" type="button">Clear gallery</button>
       </div>
@@ -103,11 +115,11 @@
         <p class="muted">Turn every strip into one file to share.</p>
         <div class="choices">
           <button class="choice" id="exportVideoBtn" type="button">
-            <strong>Video</strong>
+            <strong>🎬 Video</strong>
             <span>Smooth fades, best quality. Plays in real time while it records.</span>
           </button>
           <button class="choice" id="exportGifBtn" type="button">
-            <strong>GIF</strong>
+            <strong>🌀 GIF</strong>
             <span>Loops anywhere, smaller size, simpler slideshow.</span>
           </button>
         </div>
@@ -135,6 +147,7 @@
     <button class="reel-nav next" id="reelNext" type="button" aria-label="Next">›</button>
   </div>
 
+  <canvas class="confetti-burst" id="burst" aria-hidden="true"></canvas>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="gif.js"></script>

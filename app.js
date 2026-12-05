@@ -7,21 +7,25 @@
   const SHOTS = 4;
   const COUNT_FROM = 3;
 
-  // Strip geometry (px). Photos are 4:3.
-  const STRIP = { w: 720, pad: 36, gap: 22, photoW: 648, photoH: 486, footer: 230 };
-  STRIP.h = STRIP.pad + SHOTS * STRIP.photoH + (SHOTS - 1) * STRIP.gap + STRIP.footer;
+  // Strip geometry (px). Photos are 4:3, each sitting in a white frame.
+  const STRIP = { w: 720, pad: 36, gap: 26, frame: 12, photoW: 624, photoH: 468, footer: 250 };
+  STRIP.h = STRIP.pad + SHOTS * (STRIP.photoH + STRIP.frame * 2) + (SHOTS - 1) * STRIP.gap + STRIP.footer;
 
   // Reel timing (ms)
   const SLIDE_MS = 2800;
   const FADE_MS = 700;
 
   const COLORS = {
-    stripBg: '#f8f3fe',
-    plum: '#4a2f7f',
-    muted: '#8a78a8',
-    accent: '#b398e3',
+    plum: '#3d2470',
+    pink: '#ff8fbe',
+    butter: '#ffd98a',
+    mint: '#8fdcc8',
+    lilac: '#b49af0',
+    muted: '#6f5d92',
   };
+  const CONFETTI = [COLORS.pink, COLORS.butter, COLORS.mint, COLORS.lilac, '#ffffff'];
   const FONT = '"Outfit", system-ui, -apple-system, "Segoe UI", sans-serif';
+  const DISPLAY = '"Bricolage Grotesque", "Outfit", system-ui, sans-serif';
 
   /* ================= Helpers ================= */
   const $ = (s) => document.querySelector(s);
@@ -78,12 +82,12 @@
     ctx.closePath();
   }
 
-  function fitFont(ctx, text, weight, maxSize, maxWidth) {
+  function fitFont(ctx, text, weight, maxSize, maxWidth, family = FONT) {
     let size = maxSize;
-    ctx.font = `${weight} ${size}px ${FONT}`;
+    ctx.font = `${weight} ${size}px ${family}`;
     while (ctx.measureText(text).width > maxWidth && size > 10) {
       size -= 2;
-      ctx.font = `${weight} ${size}px ${FONT}`;
+      ctx.font = `${weight} ${size}px ${family}`;
     }
     return size;
   }
@@ -92,7 +96,7 @@
   function ensureFonts() {
     if (!fontsReady) {
       fontsReady = (document.fonts && document.fonts.load)
-        ? Promise.all(['400', '500', '600'].map((w) => document.fonts.load(`${w} 40px Outfit`))).catch(() => {})
+        ? Promise.all(['400 40px Outfit', '500 40px Outfit', '600 40px Outfit', '700 40px Outfit', '800 40px "Bricolage Grotesque"'].map((f) => document.fonts.load(f))).catch(() => {})
         : Promise.resolve();
     }
     return fontsReady;
@@ -244,15 +248,16 @@
     const lab = $('#shotLabel');
     lab.textContent = label;
     lab.hidden = false;
+    const num = $('#countNum');
     for (let n = COUNT_FROM; n >= 1; n--) {
-      el.textContent = n;
-      el.classList.remove('pop');
+      num.textContent = n;
+      el.className = 'countdown';
       void el.offsetWidth;
-      el.classList.add('pop');
+      el.classList.add('pop', `c${Math.min(n, 3)}`);
       await sleep(1000);
     }
-    el.classList.remove('pop');
-    el.textContent = '';
+    el.className = 'countdown';
+    num.textContent = '';
   }
 
   function flash() {
@@ -297,6 +302,7 @@
       rec.url = URL.createObjectURL(blob);
       state.strips.push(rec);
       renderGallery();
+      await burst();
       openStrip(rec);
     } catch (err) {
       console.error(err);
@@ -313,47 +319,209 @@
     }
   }
 
+  /* ================= Drawing helpers: confetti, stickers ================= */
+  function seeded(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function shapePath(ctx, kind, s) {
+    ctx.beginPath();
+    if (kind === 'dot') ctx.arc(0, 0, s * 0.6, 0, Math.PI * 2);
+    else if (kind === 'bar') roundRectPath(ctx, -s, -s * 0.35, s * 2, s * 0.7, s * 0.3);
+    else if (kind === 'star') {
+      ctx.moveTo(0, -s);
+      ctx.quadraticCurveTo(s * 0.12, -s * 0.12, s, 0);
+      ctx.quadraticCurveTo(s * 0.12, s * 0.12, 0, s);
+      ctx.quadraticCurveTo(-s * 0.12, s * 0.12, -s, 0);
+      ctx.quadraticCurveTo(-s * 0.12, -s * 0.12, 0, -s);
+      ctx.closePath();
+    } else if (kind === 'heart') {
+      ctx.moveTo(0, s * 0.9);
+      ctx.bezierCurveTo(-s * 1.5, -s * 0.05, -s * 0.75, -s * 1.15, 0, -s * 0.4);
+      ctx.bezierCurveTo(s * 0.75, -s * 1.15, s * 1.5, -s * 0.05, 0, s * 0.9);
+      ctx.closePath();
+    } else if (kind === 'ring') ctx.arc(0, 0, s * 0.6, 0, Math.PI * 2);
+  }
+
+  // A confetti piece (no outline) or, with outline=true, a sticker with a plum border.
+  function drawPiece(ctx, kind, x, y, s, rot, color, alpha = 1, outline = false) {
+    if (alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    shapePath(ctx, kind, s);
+    if (kind === 'ring') {
+      ctx.lineWidth = Math.max(2, s * 0.3);
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = color;
+      ctx.fill();
+      if (outline) {
+        ctx.lineWidth = Math.max(2, s * 0.12);
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = COLORS.plum;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  function pill(ctx, text, cx, cy, font, bg, fg, padX, height, border) {
+    ctx.save();
+    ctx.font = font;
+    const tw = ctx.measureText(text).width;
+    const pw = tw + padX * 2;
+    roundRectPath(ctx, cx - pw / 2, cy - height / 2, pw, height, height / 2);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    if (border) { ctx.lineWidth = border; ctx.strokeStyle = COLORS.plum; ctx.stroke(); }
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, cx, cy + height * 0.03);
+    ctx.restore();
+  }
+
+  // Big title with a solid pink drop-shadow. Returns its width.
+  function popTitle(ctx, text, cx, y, maxSize, maxWidth, shadow) {
+    const size = fitFont(ctx, text, 800, maxSize, maxWidth, DISPLAY);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = COLORS.pink;
+    ctx.fillText(text, cx + size * shadow, y + size * shadow);
+    ctx.fillStyle = COLORS.plum;
+    ctx.fillText(text, cx, y);
+    return ctx.measureText(text).width;
+  }
+
   /* ================= Strip composition ================= */
   async function composeStrip(shots, title, date) {
     await ensureFonts();
-    const { w, h, pad, gap, photoW, photoH, footer } = STRIP;
+    const { w, h, pad, gap, frame, photoW, photoH, footer } = STRIP;
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     const ctx = c.getContext('2d');
 
-    ctx.fillStyle = COLORS.stripBg;
+    // Lilac background sprinkled with confetti
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#f3eafe');
+    g.addColorStop(1, '#ddc9f7');
+    ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
+    const rnd = seeded(date.getTime() % 2147483647);
+    const kinds = ['dot', 'bar', 'star', 'dot', 'ring'];
+    for (let i = 0; i < 110; i++) {
+      drawPiece(ctx, kinds[Math.floor(rnd() * kinds.length)], rnd() * w, rnd() * h,
+        5 + rnd() * 7, rnd() * Math.PI * 2, CONFETTI[Math.floor(rnd() * CONFETTI.length)], 0.95);
+    }
 
+    // Photos in white frames
+    const outerW = photoW + frame * 2, outerH = photoH + frame * 2;
     shots.forEach((shot, i) => {
-      const y = pad + i * (photoH + gap);
+      const y = pad + i * (outerH + gap);
       ctx.save();
-      roundRectPath(ctx, pad, y, photoW, photoH, 14);
+      ctx.shadowColor = 'rgba(61,36,112,0.3)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 6;
+      ctx.fillStyle = '#fff';
+      roundRectPath(ctx, pad, y, outerW, outerH, 18);
+      ctx.fill();
+      ctx.restore();
+      ctx.save();
+      roundRectPath(ctx, pad + frame, y + frame, photoW, photoH, 10);
       ctx.clip();
-      ctx.drawImage(shot, pad, y, photoW, photoH);
+      ctx.drawImage(shot, pad + frame, y + frame, photoW, photoH);
       ctx.restore();
     });
 
-    // Footer
+    // Stickers on the frame corners
+    const step = outerH + gap;
+    drawPiece(ctx, 'heart', pad + 14, pad + 14, 30, -0.3, COLORS.pink, 1, true);
+    drawPiece(ctx, 'star', w - pad - 8, pad + step + 26, 28, 0.15, COLORS.butter, 1, true);
+    drawPiece(ctx, 'star', pad + 4, pad + step * 2 + outerH * 0.62, 20, 0, COLORS.mint, 1, true);
+    drawPiece(ctx, 'heart', w - pad - 16, pad + step * 3 + outerH - 12, 28, 0.35, COLORS.lilac, 1, true);
+
+    // Footer: title + date pill
     const fy = h - footer;
     const cx = w / 2;
-    ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-
-    ctx.fillStyle = COLORS.accent;
-    ctx.font = `400 22px ${FONT}`;
-    ctx.fillText('✦   ✦   ✦', cx, fy + 62);
-
-    ctx.fillStyle = COLORS.plum;
-    fitFont(ctx, title, 600, 60, w - pad * 2 - 20);
-    ctx.fillText(title, cx, fy + 138);
-
-    ctx.fillStyle = COLORS.muted;
-    ctx.font = `400 26px ${FONT}`;
-    ctx.fillText(formatDate(date), cx, fy + 182);
+    const tw = popTitle(ctx, title, cx, fy + 122, 74, w - pad * 2 - 90, 0.06);
+    drawPiece(ctx, 'star', cx - tw / 2 - 30, fy + 72, 16, 0, COLORS.butter, 1, true);
+    drawPiece(ctx, 'star', cx + tw / 2 + 28, fy + 102, 11, 0, COLORS.pink, 1, true);
+    pill(ctx, formatDate(date), cx, fy + 176, `600 24px ${FONT}`, COLORS.plum, '#fff', 22, 46, 0);
 
     return new Promise((resolve, reject) =>
       c.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'));
+  }
+
+  /* ================= Confetti burst (page) ================= */
+  function burst() {
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
+    const c = $('#burst');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = window.innerWidth, H = window.innerHeight;
+    c.width = W * dpr;
+    c.height = H * dpr;
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const kinds = ['dot', 'bar', 'star', 'heart'];
+    const parts = [];
+    for (let i = 0; i < 170; i++) {
+      const left = i % 2 === 0;
+      parts.push({
+        x: left ? -10 : W + 10, y: H * (0.55 + Math.random() * 0.3),
+        vx: (left ? 1 : -1) * (4 + Math.random() * 10), vy: -(9 + Math.random() * 13),
+        s: 5 + Math.random() * 7, r: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4,
+        kind: kinds[i % 4], color: CONFETTI[i % CONFETTI.length],
+      });
+    }
+    const t0 = performance.now();
+    return new Promise((resolve) => {
+      let resolved = false;
+      const step = () => {
+        const el = performance.now() - t0;
+        ctx.clearRect(0, 0, W, H);
+        const fade = el > 2000 ? Math.max(0, 1 - (el - 2000) / 900) : 1;
+        for (const p of parts) {
+          p.vy += 0.32; p.vx *= 0.985; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+          drawPiece(ctx, p.kind, p.x, p.y, p.s, p.r, p.color === '#ffffff' ? COLORS.lilac : p.color, fade);
+        }
+        if (!resolved && el > 850) { resolved = true; resolve(); }
+        if (el < 2900) requestAnimationFrame(step);
+        else ctx.clearRect(0, 0, W, H);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+
+  function spawnBgConfetti() {
+    const host = $('#bgConfetti');
+    const kinds = ['dot', 'bar', 'ring', 'star'];
+    const n = window.innerWidth < 600 ? 16 : 28;
+    for (let i = 0; i < n; i++) {
+      const el = document.createElement('i');
+      const k = kinds[i % kinds.length];
+      const col = CONFETTI[i % CONFETTI.length];
+      const s = 8 + Math.random() * 12;
+      el.className = k;
+      el.style.left = `${Math.random() * 100}%`;
+      el.style.color = col;
+      el.style.background = col;
+      if (k === 'star') el.style.fontSize = `${s * 1.8}px`;
+      else { el.style.width = `${k === 'bar' ? s * 0.55 : s}px`; el.style.height = `${k === 'bar' ? s * 1.5 : s}px`; }
+      el.style.animationDuration = `${16 + Math.random() * 18}s`;
+      el.style.animationDelay = `${-Math.random() * 34}s`;
+      host.appendChild(el);
+    }
   }
 
   /* ================= Gallery ================= */
@@ -422,51 +590,93 @@
     return [titleSlide, ...imgs.map((img) => ({ type: 'strip', img }))];
   }
 
-  function drawBackground(ctx, w, h) {
-    const g = ctx.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, '#f2eafc');
-    g.addColorStop(1, '#d9c7f2');
+  const REEL_PARTS = (() => {
+    const rnd = seeded(28);
+    const kinds = ['dot', 'bar', 'star', 'heart', 'ring'];
+    return Array.from({ length: 46 }, (_, i) => ({
+      x: rnd(), y: rnd(), s: 0.01 + rnd() * 0.016, speed: 0.00003 + rnd() * 0.00006,
+      rot: rnd() * 6, spin: (rnd() - 0.5) * 0.002, phase: rnd() * 6,
+      kind: kinds[i % kinds.length], color: CONFETTI[Math.floor(rnd() * CONFETTI.length)],
+    }));
+  })();
+
+  function drawBackground(ctx, w, h, t = 0) {
+    const g = ctx.createLinearGradient(0, 0, w * 0.4, h);
+    g.addColorStop(0, '#f1e6fd');
+    g.addColorStop(1, '#d5bff3');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
     const u = Math.max(w, h);
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.beginPath(); ctx.arc(w * 0.12, h * 0.1, u * 0.28, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    ctx.beginPath(); ctx.arc(w * 0.92, h * 0.9, u * 0.34, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.beginPath(); ctx.arc(w * 0.1, h * 0.08, u * 0.25, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,143,190,0.16)';
+    ctx.beginPath(); ctx.arc(w * 0.95, h * 0.92, u * 0.32, 0, Math.PI * 2); ctx.fill();
+    const m = Math.min(w, h);
+    for (const p of REEL_PARTS) {
+      const y = ((p.y + t * p.speed) % 1.1) - 0.05;
+      const x = p.x + Math.sin(t * 0.0008 + p.phase) * 0.015;
+      drawPiece(ctx, p.kind, x * w, y * h, p.s * m * 1.6, p.rot + t * p.spin, p.color, 0.85);
+    }
   }
 
-  function drawSlide(ctx, w, h, slide, alpha, progress) {
+  const backOut = (p) => { const c1 = 1.7, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); };
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+  // local = ms since this slide started (negative while it is fading in)
+  function drawSlide(ctx, w, h, slide, alpha, local, index) {
     if (alpha <= 0) return;
+    const u = Math.min(w, h);
+    const enter = backOut(clamp01((local + FADE_MS) / (FADE_MS + 350)));
     ctx.save();
     ctx.globalAlpha = alpha;
-    const u = Math.min(w, h);
     if (slide.type === 'title') {
-      ctx.textAlign = 'center';
+      ctx.translate(w / 2, h / 2);
+      ctx.scale(0.85 + 0.15 * enter, 0.85 + 0.15 * enter);
+      ctx.translate(-w / 2, -h / 2);
+      const cx = w / 2, cy = h / 2;
+      ctx.save();
+      ctx.translate(cx, cy - u * 0.2);
+      ctx.rotate(-0.07);
+      pill(ctx, '📸  THE PHOTOBOOTH REEL', 0, 0, `700 ${u * 0.032}px ${FONT}`, COLORS.butter, COLORS.plum, u * 0.03, u * 0.07, Math.max(2, u * 0.004));
+      ctx.restore();
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = COLORS.accent;
-      ctx.font = `400 ${u * 0.045}px ${FONT}`;
-      ctx.fillText('✦   ✦   ✦', w / 2, h / 2 - u * 0.17);
-      ctx.fillStyle = COLORS.plum;
-      fitFont(ctx, slide.title, 600, u * 0.12, w * 0.86);
-      ctx.fillText(slide.title, w / 2, h / 2 - u * 0.04);
+      const tw = popTitle(ctx, slide.title, cx, cy - u * 0.03, u * 0.15, w * 0.8, 0.05);
+      pill(ctx, slide.date, cx, cy + u * 0.11, `600 ${u * 0.036}px ${FONT}`, COLORS.plum, '#fff', u * 0.035, u * 0.075, 0);
       ctx.fillStyle = COLORS.muted;
-      ctx.font = `400 ${u * 0.05}px ${FONT}`;
-      ctx.fillText(slide.date, w / 2, h / 2 + u * 0.07);
-      ctx.font = `500 ${u * 0.038}px ${FONT}`;
-      ctx.fillStyle = COLORS.accent;
-      ctx.fillText(`${slide.count} photo strip${slide.count === 1 ? '' : 's'}`, w / 2, h / 2 + u * 0.15);
+      ctx.font = `500 ${u * 0.034}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(`${slide.count} photo strip${slide.count === 1 ? '' : 's'}`, cx, cy + u * 0.2);
+      drawPiece(ctx, 'heart', cx - Math.min(tw, w * 0.8) / 2 - u * 0.04, cy - u * 0.1, u * 0.035, -0.3, COLORS.pink, 1, true);
+      drawPiece(ctx, 'star', cx + Math.min(tw, w * 0.8) / 2 + u * 0.03, cy + u * 0.03, u * 0.03, 0.2, COLORS.mint, 1, true);
     } else {
       const img = slide.img;
-      const scale = Math.min((w * 0.86) / img.width, (h * 0.88) / img.height) * (1 + 0.035 * progress);
+      const tilt = (index % 2 ? 1 : -1) * 0.045;
+      const zoom = 1 + 0.025 * clamp01(local / SLIDE_MS);
+      const scale = Math.min((w * 0.84) / img.width, (h * 0.86) / img.height) * (0.8 + 0.2 * enter) * zoom;
       const dw = img.width * scale, dh = img.height * scale;
-      const x = (w - dw) / 2, y = (h - dh) / 2;
-      ctx.shadowColor = 'rgba(74,47,127,0.32)';
-      ctx.shadowBlur = u * 0.05;
-      ctx.shadowOffsetY = u * 0.015;
-      ctx.fillStyle = COLORS.stripBg;
-      ctx.fillRect(x, y, dw, dh);
-      ctx.shadowColor = 'transparent';
-      ctx.drawImage(img, x, y, dw, dh);
+      ctx.translate(w / 2, h / 2);
+      ctx.rotate(tilt * (2.4 - 1.4 * enter));
+      const b = Math.max(2, u * 0.005);
+      const off = u * 0.014;
+      ctx.fillStyle = COLORS.plum;
+      roundRectPath(ctx, -dw / 2 + off, -dh / 2 + off, dw, dh, u * 0.012);
+      ctx.fill();
+      ctx.save();
+      roundRectPath(ctx, -dw / 2, -dh / 2, dw, dh, u * 0.012);
+      ctx.clip();
+      ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      ctx.restore();
+      roundRectPath(ctx, -dw / 2, -dh / 2, dw, dh, u * 0.012);
+      ctx.lineWidth = b;
+      ctx.strokeStyle = COLORS.plum;
+      ctx.stroke();
+      // washi tape
+      ctx.save();
+      ctx.translate(0, -dh / 2);
+      ctx.rotate(-0.08);
+      ctx.fillStyle = index % 3 === 0 ? 'rgba(255,217,138,0.92)' : index % 3 === 1 ? 'rgba(255,143,190,0.92)' : 'rgba(143,220,200,0.92)';
+      ctx.fillRect(-dw * 0.22, -u * 0.022, dw * 0.44, u * 0.044);
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -479,13 +689,13 @@
     let idx = Math.floor(t / SLIDE_MS);
     let local = t - idx * SLIDE_MS;
     if (loop) idx = ((idx % n) + n) % n;
-    else if (idx >= n) { idx = n - 1; local = 0; }
+    else if (idx >= n) { idx = n - 1; local = SLIDE_MS / 2; }
     const nextIdx = loop ? (idx + 1) % n : idx + 1;
     const canFade = n > 1 && (loop || nextIdx < n);
     const p = canFade && local > SLIDE_MS - FADE_MS ? ease((local - (SLIDE_MS - FADE_MS)) / FADE_MS) : 0;
-    drawBackground(ctx, w, h);
-    drawSlide(ctx, w, h, slides[idx], 1 - p, local / SLIDE_MS);
-    if (p > 0) drawSlide(ctx, w, h, slides[nextIdx], p, 0);
+    drawBackground(ctx, w, h, t);
+    drawSlide(ctx, w, h, slides[idx], 1 - p, local, idx);
+    if (p > 0) drawSlide(ctx, w, h, slides[nextIdx], p, local - SLIDE_MS, nextIdx);
   }
 
   /* ================= Live reel ================= */
@@ -627,8 +837,7 @@
     const ctx = c.getContext('2d', { willReadFrequently: true });
     const gif = new GifEncoder(W, H);
     for (let i = 0; i < slides.length; i++) {
-      drawBackground(ctx, W, H);
-      drawSlide(ctx, W, H, slides[i], 1, 0);
+      drawReelFrame(ctx, W, H, slides, i * SLIDE_MS + 1200, false);
       gif.addFrame(ctx.getImageData(0, 0, W, H).data, i === 0 ? 220 : 260);
       onProgress((i + 1) / slides.length);
       await nextFrame();
@@ -788,6 +997,7 @@
     state.strips = recs.map((r) => ({ ...r, url: URL.createObjectURL(r.blob) }));
     renderGallery();
     ensureFonts();
+    spawnBgConfetti();
     startCamera();
   }
 
