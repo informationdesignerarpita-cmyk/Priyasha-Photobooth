@@ -489,54 +489,244 @@
     ctx.restore();
   }
 
-  // Edge options: a thin solid border and/or a row of tiny emojis around the margin.
+  // Edges: a decorative frame style (in a colour) plus an optional row of tiny emojis.
+  // Everything stays inside the 32px margin so the photos are never covered.
+  const EDGE_STYLES = [
+    { id: 'none', name: 'None' },
+    { id: 'solid', name: 'Solid' },
+    { id: 'lace', name: 'Lace' },
+    { id: 'glitter', name: 'Glitter' },
+    { id: 'flowers', name: 'Flowers' },
+    { id: 'pearls', name: 'Pearls' },
+    { id: 'polka', name: 'Polka' },
+    { id: 'ricrac', name: 'Ric-rac' },
+    { id: 'stitch', name: 'Stitch' },
+    { id: 'candy', name: 'Candy' },
+    { id: 'checker', name: 'Checker' },
+  ];
   const EDGE_COLORS = [
-    { name: 'No edge', value: null },
     { name: 'Pink', value: '#ff8fbe' },
     { name: 'Lilac', value: '#b49af0' },
     { name: 'Plum', value: '#3d2470' },
     { name: 'Mint', value: '#8fdcc8' },
     { name: 'Butter', value: '#ffd98a' },
+    { name: 'Gold', value: '#e0aa3e' },
+    { name: 'Silver', value: '#b8bccc' },
     { name: 'Black', value: '#151217' },
     { name: 'White', value: '#ffffff' },
   ];
+  const EDGE_DEFAULT_COLOR = '#ff8fbe';
   const EDGE_EMOJIS = [[], ['💖'], ['✨'], ['🌸'], ['⭐'], ['🎀'], ['🦋'], ['🍓'], ['💜', '✨'], ['🎂', '🎈']];
   const EDGE_KEY = 'photobooth.edge';
+
+  // Older strips stored { color, emoji }: a colour on its own meant a solid band.
+  function normalizeEdge(e) {
+    e = e && typeof e === 'object' ? e : {};
+    const ids = EDGE_STYLES.map((s) => s.id);
+    const style = ids.includes(e.style) ? e.style : (e.color ? 'solid' : 'none');
+    return { style, color: e.color || null, emoji: Array.isArray(e.emoji) ? e.emoji : [] };
+  }
   function defaultEdge() {
-    try {
-      const e = JSON.parse(localStorage.getItem(EDGE_KEY) || 'null');
-      if (e && typeof e === 'object') return { color: e.color || null, emoji: Array.isArray(e.emoji) ? e.emoji : [] };
-    } catch {}
-    return { color: null, emoji: [] };
+    try { return normalizeEdge(JSON.parse(localStorage.getItem(EDGE_KEY) || 'null')); } catch {}
+    return normalizeEdge(null);
   }
 
-  function drawEdges(ctx, edge) {
-    if (!edge) return;
-    const { w, h } = STRIP;
-    if (edge.color) {
-      const b = 10;
-      ctx.fillStyle = edge.color;
-      ctx.fillRect(0, 0, w, b);
-      ctx.fillRect(0, h - b, w, b);
-      ctx.fillRect(0, 0, b, h);
-      ctx.fillRect(w - b, 0, b, h);
+  // Colour helpers for shading
+  function mix(hex, other, t) {
+    const a = parseInt(hex.slice(1), 16), b = parseInt(other.slice(1), 16);
+    const ch = (s) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t);
+    return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+  }
+  const isWhite = (hex) => /^#fff(fff)?$/i.test(hex);
+  // A partner colour for two-tone styles (white, unless the edge itself is white)
+  const partner = (color) => (isWhite(color) ? COLORS.lilac : '#ffffff');
+
+  function seeded(seed) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // Calls fn(x, y, i) at evenly spaced points on a rectangle inset by `off`, corners included.
+  function aroundEdge(w, h, off, step, fn) {
+    const nx = Math.max(1, Math.round((w - off * 2) / step));
+    const ny = Math.max(1, Math.round((h - off * 2) / step));
+    const sx = (w - off * 2) / nx, sy = (h - off * 2) / ny;
+    let k = 0;
+    for (let i = 0; i <= nx; i++) fn(off + i * sx, off, k++);
+    for (let i = 1; i < ny; i++) fn(w - off, off + i * sy, k++);
+    for (let i = nx; i >= 0; i--) fn(off + i * sx, h - off, k++);
+    for (let i = ny - 1; i >= 1; i--) fn(off, off + i * sy, k++);
+  }
+
+  function clipBand(ctx, w, h, t) {
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h);
+    ctx.rect(t, t, w - t * 2, h - t * 2);
+    ctx.clip('evenodd');
+  }
+  const dot = (ctx, x, y, r) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+  function sparkle(ctx, x, y, r) {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.quadraticCurveTo(x, y, x, y + r);
+    ctx.quadraticCurveTo(x, y, x - r, y);
+    ctx.quadraticCurveTo(x, y, x, y - r);
+    ctx.fill();
+  }
+
+  const EDGE_DRAW = {
+    solid(ctx, w, h, c) {
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, w, 10); ctx.fillRect(0, h - 10, w, 10);
+      ctx.fillRect(0, 0, 10, h); ctx.fillRect(w - 10, 0, 10, h);
+    },
+    lace(ctx, w, h, c, bg) {
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, w, 7); ctx.fillRect(0, h - 7, w, 7);
+      ctx.fillRect(0, 0, 7, h); ctx.fillRect(w - 7, 0, 7, h);
+      aroundEdge(w, h, 7, 16, (x, y) => dot(ctx, x, y, 8.5)); // scallops
+      aroundEdge(w, h, 22, 16, (x, y) => dot(ctx, x, y, 1.7)); // picot dots
+      ctx.fillStyle = bg;
+      aroundEdge(w, h, 9, 16, (x, y) => dot(ctx, x, y, 2.6)); // eyelet holes
+      aroundEdge(w, h, 3.5, 8, (x, y) => dot(ctx, x, y, 1.1));
+    },
+    glitter(ctx, w, h, c) {
+      const rnd = seeded(28);
+      const per = 2 * (w + h);
+      const tones = [c, c, mix(c, '#ffffff', 0.45), mix(c, '#000000', 0.18), '#ffffff'];
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, w, 4); ctx.fillRect(0, h - 4, w, 4);
+      ctx.fillRect(0, 0, 4, h); ctx.fillRect(w - 4, 0, 4, h);
+      const at = (s, d) => (s < w ? [s, d] : s < w + h ? [w - d, s - w] : s < 2 * w + h ? [2 * w + h - s, h - d] : [d, per - s]);
+      const n = Math.round(per * 0.34);
+      for (let i = 0; i < n; i++) {
+        const [x, y] = at(rnd() * per, 2 + 24 * Math.pow(rnd(), 1.7));
+        ctx.fillStyle = tones[(rnd() * tones.length) | 0];
+        dot(ctx, x, y, 0.7 + rnd() * 1.9);
+      }
+      for (let i = 0; i < per / 90; i++) {
+        const [x, y] = at(rnd() * per, 6 + rnd() * 16);
+        ctx.fillStyle = rnd() < 0.5 ? '#ffffff' : mix(c, '#ffffff', 0.3);
+        sparkle(ctx, x, y, 4 + rnd() * 5);
+      }
+    },
+    flowers(ctx, w, h, c) {
+      const centre = c.toLowerCase() === COLORS.butter ? '#ffffff' : COLORS.butter;
+      aroundEdge(w, h, 16, 38, (x, y, i) => {
+        const rot = i * 0.7;
+        ctx.fillStyle = c;
+        for (let p = 0; p < 5; p++) {
+          const a = rot + (p * Math.PI * 2) / 5;
+          dot(ctx, x + Math.cos(a) * 5.6, y + Math.sin(a) * 5.6, 5);
+        }
+        ctx.fillStyle = centre;
+        dot(ctx, x, y, 3.4);
+      });
+      ctx.fillStyle = mix(c, '#ffffff', 0.35);
+      aroundEdge(w, h, 16, 19, (x, y, i) => { if (i % 2) dot(ctx, x, y, 2.2); });
+    },
+    pearls(ctx, w, h, c) {
+      aroundEdge(w, h, 15, 18, (x, y) => {
+        const g = ctx.createRadialGradient(x - 2.5, y - 2.5, 0.5, x, y, 8);
+        g.addColorStop(0, '#ffffff');
+        g.addColorStop(0.45, mix(c, '#ffffff', 0.3));
+        g.addColorStop(1, mix(c, '#000000', 0.22));
+        ctx.fillStyle = g;
+        dot(ctx, x, y, 7.5);
+      });
+    },
+    polka(ctx, w, h, c) {
+      const t = 24;
+      ctx.save();
+      clipBand(ctx, w, h, t);
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = partner(c);
+      for (let y = 6, r = 0; y < h; y += 12, r++) {
+        for (let x = (r % 2) ? 12 : 6; x < w; x += 12) {
+          if (x < t || x > w - t || y < t || y > h - t) dot(ctx, x, y, 2.8);
+        }
+      }
+      ctx.restore();
+    },
+    ricrac(ctx, w, h, c) {
+      ctx.strokeStyle = c;
+      ctx.lineWidth = 5;
+      ctx.lineJoin = 'round';
+      const off = 15, amp = 6, len = 22;
+      const wave = (along, n, pt) => {
+        ctx.beginPath();
+        for (let s = 0; s <= n; s += 2) {
+          const d = off + amp * Math.sin((s / len) * Math.PI * 2);
+          const [x, y] = pt(s, d);
+          s ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+        }
+        ctx.stroke();
+      };
+      wave(0, w, (s, d) => [s, d]);
+      wave(0, w, (s, d) => [s, h - d]);
+      wave(0, h, (s, d) => [d, s]);
+      wave(0, h, (s, d) => [w - d, s]);
+    },
+    stitch(ctx, w, h, c) {
+      ctx.strokeStyle = c;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.setLineDash([11, 9]);
+      ctx.strokeRect(15, 15, w - 30, h - 30);
+      ctx.setLineDash([]);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+    },
+    candy(ctx, w, h, c) {
+      ctx.save();
+      clipBand(ctx, w, h, 20);
+      ctx.fillStyle = partner(c);
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = c;
+      ctx.lineWidth = 9;
+      for (let k = -h; k < w + h; k += 20) {
+        ctx.beginPath(); ctx.moveTo(k, 0); ctx.lineTo(k + h, h); ctx.stroke();
+      }
+      ctx.restore();
+    },
+    checker(ctx, w, h, c) {
+      const t = 20, s = 10;
+      ctx.fillStyle = partner(c);
+      ctx.save();
+      clipBand(ctx, w, h, t);
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+      ctx.fillStyle = c;
+      for (let y = 0; y < h; y += s) {
+        for (let x = 0; x < w; x += s) {
+          if (((x + y) / s) % 2 === 0 && (x < t || x >= w - t || y < t || y >= h - t)) ctx.fillRect(x, y, s, s);
+        }
+      }
+    },
+  };
+
+  function drawEdges(ctx, edge, bg, w = STRIP.w, h = STRIP.h) {
+    const e = normalizeEdge(edge);
+    const draw = EDGE_DRAW[e.style];
+    if (draw) {
+      ctx.save();
+      draw(ctx, w, h, e.color || EDGE_DEFAULT_COLOR, bg || STRIP_BG);
+      ctx.restore();
     }
-    const em = edge.emoji || [];
+    const em = e.emoji;
     if (!em.length) return;
-    const size = 18;
-    const off = edge.color ? 21 : 16; // centre line inside the 32px margin
-    ctx.font = `${size}px ${EMOJI_FONT}`;
+    ctx.save();
+    ctx.font = `18px ${EMOJI_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    let k = 0;
-    const put = (x, y) => ctx.fillText(em[k++ % em.length], x, y + 1);
-    const nx = Math.max(1, Math.round((w - off * 2) / 34));
-    const ny = Math.max(1, Math.round((h - off * 2) / 34));
-    const sx = (w - off * 2) / nx, sy = (h - off * 2) / ny;
-    for (let i = 0; i <= nx; i++) put(off + i * sx, off);
-    for (let i = 1; i < ny; i++) put(w - off, off + i * sy);
-    for (let i = nx; i >= 0; i--) put(off + i * sx, h - off);
-    for (let i = ny - 1; i >= 1; i--) put(off, off + i * sy);
+    aroundEdge(w, h, e.style === 'solid' ? 21 : 16, 34, (x, y, k) => ctx.fillText(em[k % em.length], x, y + 1));
+    ctx.restore();
   }
 
   // Draws the whole strip: plain colour, photos, title + date, edges, stickers.
@@ -561,7 +751,7 @@
     ctx.fillText(formatDate(new Date(rec.created)).toUpperCase(), cx, fy + 150);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
 
-    drawEdges(ctx, rec.edge);
+    drawEdges(ctx, rec.edge, bg);
     (rec.stickers || []).forEach((s) => drawSticker(ctx, s));
   }
 
@@ -1130,7 +1320,7 @@
     ed.flat = null;
     if (!rec.stickers) rec.stickers = [];
     if (!rec.bg) rec.bg = STRIP_BG;
-    if (!rec.edge) rec.edge = { color: null, emoji: [] };
+    rec.edge = normalizeEdge(rec.edge);
     if (!rec._imgs && Array.isArray(rec.photos) && rec.photos.length === SHOTS) {
       try { rec._imgs = await Promise.all(rec.photos.map(loadBlobImage)); } catch { rec._imgs = null; }
     }
@@ -1259,6 +1449,7 @@
         ed.rec.bg = c.value;
         try { localStorage.setItem(COLOR_KEY, c.value); } catch {}
         renderSwatches();
+        renderEdgeOptions();
         changed();
       }));
     }
@@ -1271,24 +1462,58 @@
     changed();
   }
 
+  // Each style button shows a little preview of the corner of the strip.
+  function edgePreview(style, color, bg) {
+    const c = document.createElement('canvas');
+    const W = 96, H = 64, k = 2;
+    c.width = W * k; c.height = H * k;
+    const x = c.getContext('2d');
+    x.scale(k, k);
+    x.fillStyle = bg;
+    x.fillRect(0, 0, W, H);
+    x.fillStyle = 'rgba(180,154,240,0.35)';
+    x.fillRect(32, 32, W, H);
+    drawEdges(x, { style, color }, bg, W * 2, H * 2);
+    c.setAttribute('aria-hidden', 'true');
+    return c;
+  }
+
   function renderEdgeOptions() {
     const edge = ed.rec.edge;
+    const styles = $('#edgeStyles');
+    styles.textContent = '';
+    for (const st of EDGE_STYLES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'style-btn';
+      if (st.id !== 'none') b.appendChild(edgePreview(st.id, edge.color || EDGE_DEFAULT_COLOR, ed.rec.bg || STRIP_BG));
+      else { const n = document.createElement('i'); n.textContent = '∅'; n.setAttribute('aria-hidden', 'true'); b.appendChild(n); }
+      const label = document.createElement('span');
+      label.textContent = st.name;
+      b.appendChild(label);
+      b.setAttribute('aria-label', `${st.name} edge`);
+      b.setAttribute('aria-pressed', String(edge.style === st.id));
+      b.addEventListener('click', () => setEdge({ ...ed.rec.edge, style: st.id, color: ed.rec.edge.color || EDGE_DEFAULT_COLOR }));
+      styles.appendChild(b);
+    }
     const colors = $('#edgeColors');
     colors.textContent = '';
+    const current = edge.color || EDGE_DEFAULT_COLOR;
     for (const c of EDGE_COLORS) {
-      colors.appendChild(swatchButton(c.value ? `${c.name} edge` : c.name, c.value, (edge.color || null) === c.value,
-        () => setEdge({ ...ed.rec.edge, color: c.value })));
+      colors.appendChild(swatchButton(`${c.name} edge`, c.value, current === c.value,
+        // Picking a colour with no style chosen turns on a solid edge so the change shows
+        () => setEdge({ ...ed.rec.edge, color: c.value, style: ed.rec.edge.style === 'none' ? 'solid' : ed.rec.edge.style })));
     }
     const emojis = $('#edgeEmojis');
     emojis.textContent = '';
-    const current = (edge.emoji || []).join('');
+    const currentEm = (edge.emoji || []).join('');
     for (const pattern of EDGE_EMOJIS) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = pattern.length ? 'edge-btn' : 'edge-btn none';
       b.textContent = pattern.length ? pattern.join('') : 'None';
       b.setAttribute('aria-label', pattern.length ? `${pattern.join(' ')} edge` : 'No emoji edge');
-      b.setAttribute('aria-pressed', String(pattern.join('') === current));
+      b.setAttribute('aria-pressed', String(pattern.join('') === currentEm));
       b.addEventListener('click', () => setEdge({ ...ed.rec.edge, emoji: pattern }));
       emojis.appendChild(b);
     }
