@@ -735,3 +735,41 @@ dialog::backdrop { background: rgba(45, 25, 85, 0.5); -webkit-backdrop-filter: b
   .custom-text input { font-size: 1.05rem; padding: 6px 9px; }
   .custom-text .btn { width: 100%; }
 }
+
+/* ---------- Arrange ---------- */
+.arrange-dlg { width: min(1200px, calc(100vw - 16px)); }
+.arrange-dlg .editor { grid-template-columns: minmax(0, 1fr) 300px; }
+.arrange-stage {
+  display: grid; place-items: center; min-width: 0; overflow: hidden;
+  height: min(calc(100dvh - 72px), 820px);
+  border-radius: 14px; background: var(--lilac-100);
+}
+#arrangeCanvas {
+  display: block;
+  border: 2px solid var(--plum); box-shadow: 5px 5px 0 var(--plum);
+  touch-action: none; -webkit-user-select: none; user-select: none; cursor: grab;
+}
+#arrangeCanvas.dragging { cursor: grabbing; }
+.arrange-dlg .tools { max-height: min(calc(100dvh - 72px), 820px); }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 6px; }
+.pick-btn {
+  position: relative; padding: 0; height: 78px; overflow: hidden; cursor: pointer;
+  background: #fff; border: 2px solid var(--plum); border-radius: 8px; opacity: 0.5;
+}
+.pick-btn img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.pick-btn[aria-pressed="true"] { opacity: 1; outline: 3px solid var(--pink); outline-offset: 1px; }
+.pick-btn b {
+  position: absolute; top: 3px; right: 3px; min-width: 20px; height: 20px; border-radius: 10px;
+  display: grid; place-items: center; font: 800 0.75rem/1 "Outfit", sans-serif;
+  background: var(--pink); color: var(--plum); border: 2px solid var(--plum);
+}
+.shuffle-btn { align-self: flex-start; }
+.check-row { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--plum); cursor: pointer; }
+.check-row input { width: 18px; height: 18px; accent-color: var(--plum); }
+@media (max-width: 760px) {
+  .arrange-dlg .editor { grid-template-columns: minmax(0, 1fr); }
+  .arrange-stage { height: min(52dvh, 120vw); }
+  .arrange-dlg .tools { max-height: none; overflow: visible; }
+  .arrange-dlg .style-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .arrange-dlg .editor-actions .btn { flex: 1 1 30%; }
+}

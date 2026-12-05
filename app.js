@@ -1224,6 +1224,7 @@
     $('#empty').hidden = n > 0;
     $('#reelBtn').disabled = n === 0;
     $('#exportBtn').disabled = n === 0;
+    $('#arrangeBtn').disabled = n === 0;
     $('#clearBtn').hidden = n === 0;
   }
 
@@ -2041,6 +2042,355 @@
   });
 
   buildStickerTray();
+
+  /* ================= Arrange: put several strips together and save them as one picture ================= */
+  const ARR_SW = 432;
+  const ARR_SH = Math.round((ARR_SW * STRIP.h) / STRIP.w);
+  const ARR_MAX = 12;
+  const deg = (d) => (d * Math.PI) / 180;
+  const ARR_LAYOUTS = [
+    { id: 'fan', name: 'Fan' },
+    { id: 'spread', name: 'Spread' },
+    { id: 'stack', name: 'Stack' },
+    { id: 'scatter', name: 'Scatter' },
+    { id: 'cascade', name: 'Cascade' },
+  ];
+  const ARR_BGS = [
+    { name: 'Lilac', value: '#e4d6f6' },
+    { name: 'Confetti', value: 'confetti' },
+    { name: 'White', value: '#ffffff' },
+    { name: 'Pink', value: '#fbdbe8' },
+    { name: 'Butter', value: '#fff0c4' },
+    { name: 'Plum', value: '#3d2470' },
+    { name: 'Black', value: '#151217' },
+    { name: 'See-through', value: 'none' },
+  ];
+  const arrangeDlg = $('#arrangeDlg');
+  const arrCanvas = $('#arrangeCanvas');
+  const arr = { picks: [], layout: 'fan', bg: '#e4d6f6', title: true, seed: 1, items: [], imgs: new Map(), W: 0, H: 0, drag: null, raf: 0 };
+
+  // Where each strip's centre goes (x, y) and its tilt, before fitting to the picture.
+  function arrangePlacements(layout, n, seed) {
+    const rnd = seeded(seed * 7919 + n);
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const mid = i - (n - 1) / 2;
+      if (layout === 'spread') out.push({ x: i * (ARR_SW + 56), y: 0, rot: 0 });
+      else if (layout === 'fan') {
+        const total = Math.min(14 * (n - 1), 84);
+        const a = n > 1 ? deg(-total / 2 + (i * total) / (n - 1)) : 0;
+        const r = ARR_SH * 0.42;
+        out.push({ x: Math.sin(a) * r, y: -Math.cos(a) * r, rot: a });
+      } else if (layout === 'stack') out.push({ x: mid * 34, y: mid * 24, rot: deg((rnd() - 0.5) * 12) });
+      else if (layout === 'scatter') {
+        const rows = n > 4 ? 2 : 1;
+        const cols = Math.ceil(n / rows);
+        const col = i % cols, row = Math.floor(i / cols);
+        out.push({
+          x: col * ARR_SW * 0.8 + (rnd() - 0.5) * 90,
+          y: row * ARR_SH * 0.62 + (col % 2 ? 80 : 0) + (rnd() - 0.5) * 70,
+          rot: deg((rnd() - 0.5) * 32),
+        });
+      } else out.push({ x: i * ARR_SW * 0.45, y: i * ARR_SH * 0.07, rot: deg(-3) }); // cascade
+    }
+    return out;
+  }
+
+  // Bounding box of rotated strips
+  function arrangeBounds(items) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const it of items) {
+      const c = Math.abs(Math.cos(it.rot)), s = Math.abs(Math.sin(it.rot));
+      const hw = (ARR_SW * c + ARR_SH * s) / 2, hh = (ARR_SW * s + ARR_SH * c) / 2;
+      x0 = Math.min(x0, it.x - hw); x1 = Math.max(x1, it.x + hw);
+      y0 = Math.min(y0, it.y - hh); y1 = Math.max(y1, it.y + hh);
+    }
+    return { x0, y0, x1, y1 };
+  }
+
+  function applyLayout() {
+    const pl = arrangePlacements(arr.layout, arr.picks.length, arr.seed);
+    arr.items = arr.picks.map((rec, i) => ({ rec, ...pl[i] }));
+    if (!arr.items.length) { arr.W = 1200; arr.H = 800; return drawArrangePreview(); }
+    const b = arrangeBounds(arr.items);
+    const pad = 110;
+    const titleH = arr.title ? 170 : 0;
+    arr.W = Math.round(b.x1 - b.x0 + pad * 2);
+    arr.H = Math.round(b.y1 - b.y0 + pad * 2 + titleH);
+    // keep the picture from getting extremely thin
+    if (arr.W < arr.H * 0.75) arr.W = Math.round(arr.H * 0.75);
+    const offX = (arr.W - (b.x1 - b.x0)) / 2 - b.x0;
+    const offY = pad - b.y0;
+    for (const it of arr.items) { it.x += offX; it.y += offY; }
+    drawArrangePreview();
+  }
+
+  function arrangeTitleText() {
+    return (arr.picks[0] && arr.picks[0].title) || state.title;
+  }
+
+  function drawArrangement(ctx, k, forExport) {
+    const { W, H } = arr;
+    ctx.save();
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    if (arr.bg === 'none') {
+      if (!forExport) { // checkerboard so "see-through" is visible while arranging
+        for (let y = 0; y < H; y += 40) for (let x = 0; x < W; x += 40) {
+          ctx.fillStyle = ((x + y) / 40) % 2 ? '#eeeaf4' : '#ffffff';
+          ctx.fillRect(x, y, 40, 40);
+        }
+      }
+    } else if (arr.bg === 'confetti') {
+      ctx.fillStyle = '#ece2fa';
+      ctx.fillRect(0, 0, W, H);
+      const rnd = seeded(5);
+      const kinds = ['dot', 'bar', 'star', 'heart', 'ring', 'dot'];
+      for (let i = 0, n = Math.round((W * H) / 7000); i < n; i++) {
+        drawPiece(ctx, kinds[(rnd() * kinds.length) | 0], rnd() * W, rnd() * H, 6 + rnd() * 10, rnd() * Math.PI,
+          CONFETTI[(rnd() * 4) | 0], 0.75);
+      }
+    } else {
+      ctx.fillStyle = arr.bg;
+      ctx.fillRect(0, 0, W, H);
+    }
+    for (const it of arr.items) {
+      const img = arr.imgs.get(it.rec);
+      ctx.save();
+      ctx.translate(it.x, it.y);
+      ctx.rotate(it.rot);
+      ctx.shadowColor = 'rgba(30, 18, 60, 0.32)';
+      ctx.shadowBlur = 34;
+      ctx.shadowOffsetY = 14;
+      if (img) ctx.drawImage(img, -ARR_SW / 2, -ARR_SH / 2, ARR_SW, ARR_SH);
+      else { ctx.fillStyle = '#ffffff'; ctx.fillRect(-ARR_SW / 2, -ARR_SH / 2, ARR_SW, ARR_SH); }
+      ctx.restore();
+    }
+    if (arr.title && arr.items.length) {
+      const dark = arr.bg !== 'none' && arr.bg !== 'confetti' && isDark(arr.bg);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = dark ? '#ffffff' : COLORS.plum;
+      fitFont(ctx, arrangeTitleText(), 800, 84, W - 120, DISPLAY);
+      ctx.fillText(arrangeTitleText(), W / 2, H - 92);
+    }
+    ctx.restore();
+  }
+
+  // The preview is drawn smaller; the saved picture is drawn full size.
+  function drawArrangePreview() {
+    cancelAnimationFrame(arr.raf);
+    arr.raf = 0;
+    const k = Math.min(1, 1500 / Math.max(arr.W, arr.H));
+    const w = Math.round(arr.W * k), h = Math.round(arr.H * k);
+    if (arrCanvas.width !== w || arrCanvas.height !== h) { arrCanvas.width = w; arrCanvas.height = h; }
+    arr.pk = k;
+    drawArrangement(arrCanvas.getContext('2d'), k, false);
+    fitArrangeCanvas();
+  }
+  // Show the whole picture inside the preview area, whatever its shape
+  function fitArrangeCanvas() {
+    const st = arrCanvas.parentElement;
+    const aw = st.clientWidth - 20, ah = st.clientHeight - 20;
+    if (aw <= 0 || ah <= 0 || !arr.W) return;
+    const k = Math.min(aw / arr.W, ah / arr.H);
+    arrCanvas.style.width = `${Math.floor(arr.W * k)}px`;
+    arrCanvas.style.height = `${Math.floor(arr.H * k)}px`;
+  }
+  window.addEventListener('resize', () => { if (arrangeDlg.open) fitArrangeCanvas(); });
+  const scheduleArrange = () => { if (!arr.raf) arr.raf = requestAnimationFrame(drawArrangePreview); };
+
+  function exportArrangement() {
+    const k = Math.min(1, 4200 / Math.max(arr.W, arr.H));
+    const c = document.createElement('canvas');
+    c.width = Math.round(arr.W * k);
+    c.height = Math.round(arr.H * k);
+    drawArrangement(c.getContext('2d'), k, true);
+    const blob = toBlobSync(c, 'image/png');
+    c.width = c.height = 0;
+    return blob;
+  }
+  function arrangeFilename() {
+    return `${slug(arrangeTitleText())}-together-${stamp(new Date())}.png`;
+  }
+
+  async function loadArrangeImages() {
+    const wanted = new Set(arr.picks);
+    for (const rec of [...arr.imgs.keys()]) if (!wanted.has(rec)) arr.imgs.delete(rec);
+    await Promise.all(arr.picks.map(async (rec) => {
+      if (arr.imgs.has(rec)) return;
+      try {
+        const img = await loadBlobImage(rec.blob);
+        if (arr.picks.includes(rec)) arr.imgs.set(rec, img);
+      } catch {}
+    }));
+    scheduleArrange();
+  }
+
+  function renderArrangeTools() {
+    // Strips to include, newest first; a number shows the order they're laid out in
+    const pick = $('#arrangePick');
+    pick.textContent = '';
+    const newestFirst = [...state.strips].sort((a, b) => b.created - a.created);
+    for (const rec of newestFirst) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pick-btn';
+      const idx = arr.picks.indexOf(rec);
+      b.setAttribute('aria-pressed', String(idx >= 0));
+      b.setAttribute('aria-label', `Strip from ${new Date(rec.created).toLocaleTimeString()}`);
+      const img = document.createElement('img');
+      if (rec.thumbUrl) img.src = rec.thumbUrl;
+      img.alt = '';
+      b.appendChild(img);
+      if (idx >= 0) { const n = document.createElement('b'); n.textContent = idx + 1; b.appendChild(n); }
+      b.addEventListener('click', () => {
+        const at = arr.picks.indexOf(rec);
+        if (at >= 0) arr.picks.splice(at, 1);
+        else if (arr.picks.length >= ARR_MAX) { toast(`Up to ${ARR_MAX} strips at a time`); return; }
+        else arr.picks.push(rec);
+        renderArrangeTools();
+        applyLayout();
+        loadArrangeImages();
+      });
+      pick.appendChild(b);
+    }
+    $('#arrangeCount').textContent = arr.picks.length ? `${arr.picks.length} picked` : 'none picked';
+
+    const lay = $('#arrangeLayouts');
+    lay.textContent = '';
+    for (const L of ARR_LAYOUTS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'style-btn';
+      b.appendChild(layoutIcon(L.id));
+      const label = document.createElement('span');
+      label.textContent = L.name;
+      b.appendChild(label);
+      b.setAttribute('aria-label', `${L.name} layout`);
+      b.setAttribute('aria-pressed', String(arr.layout === L.id));
+      b.addEventListener('click', () => {
+        if (arr.layout === L.id) arr.seed++; // tap again for a new variation
+        arr.layout = L.id;
+        renderArrangeTools();
+        applyLayout();
+      });
+      lay.appendChild(b);
+    }
+
+    const bgs = $('#arrangeBg');
+    bgs.textContent = '';
+    for (const c of ARR_BGS) {
+      const b = swatchButton(`${c.name} background`, c.value.startsWith('#') ? c.value : null, arr.bg === c.value, () => {
+        arr.bg = c.value;
+        renderArrangeTools();
+        drawArrangePreview();
+      });
+      b.classList.remove('none');
+      if (c.value === 'confetti') b.style.background = 'radial-gradient(circle at 30% 35%, #ff8fbe 0 3px, transparent 4px), radial-gradient(circle at 70% 60%, #8fdcc8 0 3px, transparent 4px), radial-gradient(circle at 45% 75%, #ffd98a 0 3px, transparent 4px), #ece2fa';
+      if (c.value === 'none') b.style.background = 'repeating-conic-gradient(#ddd6e8 0 25%, #fff 0 50%) 0 0 / 12px 12px';
+      bgs.appendChild(b);
+    }
+    $('#arrangeTitle').checked = arr.title;
+    $('#arrangeDownload').disabled = !arr.picks.length;
+  }
+
+  // Small diagram of each layout for its button
+  function layoutIcon(id) {
+    const c = document.createElement('canvas');
+    const W = 96, H = 64, k = 2;
+    c.width = W * k; c.height = H * k;
+    const x = c.getContext('2d');
+    x.scale(k, k);
+    x.fillStyle = '#f3ecfd';
+    x.fillRect(0, 0, W, H);
+    const items = arrangePlacements(id, 3, 1).map((p) => ({ ...p }));
+    const b = arrangeBounds(items);
+    const s = Math.min((W - 14) / (b.x1 - b.x0), (H - 10) / (b.y1 - b.y0));
+    const cols = [COLORS.pink, COLORS.lilac, COLORS.mint];
+    items.forEach((it, i) => {
+      x.save();
+      x.translate(W / 2 + (it.x - (b.x0 + b.x1) / 2) * s, H / 2 + (it.y - (b.y0 + b.y1) / 2) * s);
+      x.rotate(it.rot);
+      x.fillStyle = '#ffffff';
+      x.strokeStyle = COLORS.plum;
+      x.lineWidth = 1.5;
+      x.fillRect(-ARR_SW * s / 2, -ARR_SH * s / 2, ARR_SW * s, ARR_SH * s);
+      x.strokeRect(-ARR_SW * s / 2, -ARR_SH * s / 2, ARR_SW * s, ARR_SH * s);
+      x.fillStyle = cols[i];
+      for (let j = 0; j < 4; j++) x.fillRect(-ARR_SW * s / 2 + 2, -ARR_SH * s / 2 + 2 + j * (ARR_SH * s - 8) / 4.4, ARR_SW * s - 4, (ARR_SH * s - 8) / 5);
+      x.restore();
+    });
+    c.setAttribute('aria-hidden', 'true');
+    return c;
+  }
+
+  function openArrange() {
+    if (!state.strips.length) return;
+    const newestFirst = [...state.strips].sort((a, b) => b.created - a.created);
+    arr.picks = arr.picks.filter((r) => state.strips.includes(r));
+    if (!arr.picks.length) arr.picks = newestFirst.slice(0, 3);
+    renderArrangeTools();
+    applyLayout();
+    $('#arrangeShare').hidden = !canShareFile(new File([new Blob(['x'], { type: 'image/png' })], 'x.png', { type: 'image/png' }));
+    if (!arrangeDlg.open) arrangeDlg.showModal();
+    requestAnimationFrame(fitArrangeCanvas);
+    ensureFonts().then(scheduleArrange);
+    loadArrangeImages();
+  }
+
+  // Drag a strip to move it; it comes to the front.
+  function arrangePoint(e) {
+    const r = arrCanvas.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * arr.W, y: ((e.clientY - r.top) / r.height) * arr.H };
+  }
+  arrCanvas.addEventListener('pointerdown', (e) => {
+    const p = arrangePoint(e);
+    for (let i = arr.items.length - 1; i >= 0; i--) {
+      const it = arr.items[i];
+      const dx = p.x - it.x, dy = p.y - it.y;
+      const c = Math.cos(-it.rot), s = Math.sin(-it.rot);
+      if (Math.abs(dx * c - dy * s) <= ARR_SW / 2 && Math.abs(dx * s + dy * c) <= ARR_SH / 2) {
+        arr.items.splice(i, 1);
+        arr.items.push(it);
+        arr.drag = { it, ox: p.x - it.x, oy: p.y - it.y, id: e.pointerId };
+        arrCanvas.setPointerCapture(e.pointerId);
+        arrCanvas.classList.add('dragging');
+        scheduleArrange();
+        e.preventDefault();
+        return;
+      }
+    }
+  });
+  arrCanvas.addEventListener('pointermove', (e) => {
+    const d = arr.drag;
+    if (!d || d.id !== e.pointerId) return;
+    const p = arrangePoint(e);
+    d.it.x = Math.max(0, Math.min(arr.W, p.x - d.ox));
+    d.it.y = Math.max(0, Math.min(arr.H, p.y - d.oy));
+    scheduleArrange();
+  });
+  const endArrangeDrag = () => { arr.drag = null; arrCanvas.classList.remove('dragging'); };
+  arrCanvas.addEventListener('pointerup', endArrangeDrag);
+  arrCanvas.addEventListener('pointercancel', endArrangeDrag);
+
+  $('#arrangeBtn').addEventListener('click', openArrange);
+  $('#arrangeTitle').addEventListener('change', (e) => { arr.title = e.target.checked; applyLayout(); });
+  $('#arrangeShuffle').addEventListener('click', () => { arr.seed++; applyLayout(); });
+  $('#arrangeDone').addEventListener('click', () => arrangeDlg.close());
+  $('#arrangeClose').addEventListener('click', () => arrangeDlg.close());
+  $('#arrangeDownload').addEventListener('click', () => {
+    if (!arr.picks.length) return;
+    downloadBlob(exportArrangement(), arrangeFilename());
+  });
+  $('#arrangeShare').addEventListener('click', () => {
+    if (!arr.picks.length) return;
+    shareFile(new File([exportArrangement()], arrangeFilename(), { type: 'image/png' }), arrangeTitleText());
+  });
+  arrangeDlg.addEventListener('close', () => {
+    arr.imgs.clear(); // free the full-size strips
+    arr.drag = null;
+  });
 
   // Gallery actions
   $('#reelBtn').addEventListener('click', openReel);

@@ -36,6 +36,7 @@ The camera only works on an **https** link, which both of these give you.
 - **Download or share:** *Download strip* saves just the finished strip as a PNG, with its stickers and colour. On phones the *Share* button opens the share sheet (WhatsApp, Photos and so on).
 - **Gallery:** strips are saved in the browser on that device, so they survive a refresh. Use *Clear gallery* to start fresh for a new event. If the device can't save (private browsing, storage full) a message says so, so download the strips you want to keep. Safari can clear saved data from sites you haven't visited in a while, so download favourites after the party.
 - **Offline:** after the first visit the booth loads even with no internet (handy at a venue with bad Wi‑Fi). Updates arrive the next time it's opened online.
+- **Arrange:** tap *🖼 Arrange* on the wall to put several strips together in one picture. Tap strips to pick them (up to 12, numbered in order), choose a layout (Fan, Spread, Stack, Scatter, Cascade; tap again or *Shuffle* for a new variation), pick a background (colours, confetti or see-through), and drag any strip to move it. *Save image* downloads it as a PNG.
 - **Play Reel:** a fullscreen slideshow of every strip with a title card at the start. Tap the left or right side (or use the arrow keys) to skip, and press Esc or × to close.
 - **Export reel:**
   - **Video** has smooth fades. It records in real time (about 3 seconds per strip) and saves as MP4 in Safari and newer Chrome, or as WebM elsewhere.
