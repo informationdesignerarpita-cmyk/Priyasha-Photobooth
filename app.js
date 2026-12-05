@@ -967,7 +967,10 @@
   }
   // Film is always dark: white gives black film, other light colours a dark tint of themselves.
   const FILM_BLACK = '#121014';
-  const FILM_X = 90; // where the photos start, inside the sprocket rail
+  // Film layout: 5 frames shaped exactly like the photos (4:3), the last one is the title card.
+  const FILM = { x: 80, w: 560, h: 420, top: 34, bar: 24 };
+  const filmY = (i) => FILM.top + i * (FILM.h + FILM.bar);
+  const filmCard = (rec) => (isDark(rec.bg || STRIP_BG) ? '#ffffff' : (rec.bg || STRIP_BG));
   function stripBase(rec) {
     const bg = rec.bg || STRIP_BG;
     if (rec.frame !== 'film' || isDark(bg)) return bg;
@@ -1019,14 +1022,16 @@
     }
     if (rec.frame === 'film') {
       // Classic film: wide black rails with big square sprocket holes, thick bars between frames.
-      const holeW = 48, holeH = 42, pitch = 66, holeX = 15;
+      const holeW = 44, holeH = 40, pitch = 62, holeX = 16;
       const top = (h - Math.floor((h - holeH) / pitch) * pitch - holeH) / 2;
       ctx.fillStyle = '#ffffff';
       for (let y = top; y + holeH <= h; y += pitch) {
         roundRectPath(ctx, holeX, y, holeW, holeH, 4); ctx.fill();
         roundRectPath(ctx, w - holeX - holeW, y, holeW, holeH, 4); ctx.fill();
       }
-      imgs.forEach((img, i) => drawCover(ctx, img, FILM_X, slotY(i) + 5, w - FILM_X * 2, photoH - 10));
+      imgs.forEach((img, i) => drawCover(ctx, img, FILM.x, filmY(i), FILM.w, FILM.h));
+      ctx.fillStyle = filmCard(rec);
+      ctx.fillRect(FILM.x, filmY(imgs.length), FILM.w, FILM.h);
       return;
     }
     imgs.forEach((img, i) => ctx.drawImage(img, pad, slotY(i), photoW, photoH));
@@ -1041,17 +1046,20 @@
     ctx.fillRect(0, 0, w, h);
     drawPhotos(ctx, rec, imgs);
 
-    const fy = h - footer;
+    // Title + date: in the footer, or centred in the film's title frame
+    const film = rec.frame === 'film';
+    const ty = film ? filmY(SHOTS) + FILM.h / 2 + 8 : h - footer + 102;
+    const tDark = film ? isDark(filmCard(rec)) : dark;
     const cx = w / 2;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = dark ? '#ffffff' : COLORS.plum;
-    fitFont(ctx, rec.title, 800, 58, rec.frame === 'film' ? w - FILM_X * 2 - 24 : w - pad * 2 - 40, DISPLAY);
-    ctx.fillText(rec.title, cx, fy + 102);
-    ctx.fillStyle = dark ? 'rgba(255,255,255,0.72)' : COLORS.muted;
+    ctx.fillStyle = tDark ? '#ffffff' : COLORS.plum;
+    fitFont(ctx, rec.title, 800, 58, film ? FILM.w - 60 : w - pad * 2 - 40, DISPLAY);
+    ctx.fillText(rec.title, cx, ty);
+    ctx.fillStyle = tDark ? 'rgba(255,255,255,0.72)' : COLORS.muted;
     ctx.font = `500 20px ${FONT}`;
     if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
-    ctx.fillText(formatDate(new Date(rec.created)).toUpperCase(), cx, fy + 150);
+    ctx.fillText(formatDate(new Date(rec.created)).toUpperCase(), cx, ty + 48);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
 
     drawEdges(ctx, rec.edge, bg);
@@ -1877,6 +1885,20 @@
     }
   }
 
+  // "Your own text": typed words become serif word stickers.
+  function addCustomText() {
+    const input = $('#customText');
+    const value = input.value.replace(/\s+/g, ' ').trim().slice(0, 24);
+    if (!value) { input.focus(); return; }
+    // Start at the usual size, shrinking long text so it fits across a photo
+    const probe = document.createElement('canvas').getContext('2d');
+    probe.font = wordFont({ size: 130 });
+    const size = Math.max(56, Math.min(130, Math.floor((130 * 480) / probe.measureText(value).width)));
+    addSticker({ type: 'word', value, size, color: defaultWordColor() });
+    input.value = '';
+  }
+  $('#customTextForm').addEventListener('submit', (e) => { e.preventDefault(); addCustomText(); });
+
   function buildStickerTray() {
     const grid = $('#stickerGrid');
     EMOJI_STICKERS.forEach((em) => {
@@ -2067,7 +2089,8 @@
       else if (e.key === 'ArrowLeft') reelJump(-1);
       return;
     }
-    if (editorDlg.open && (e.key === 'Delete' || e.key === 'Backspace') && ed.sel >= 0) {
+    const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '');
+    if (editorDlg.open && !typing && (e.key === 'Delete' || e.key === 'Backspace') && ed.sel >= 0) {
       e.preventDefault();
       removeSelected();
       return;
