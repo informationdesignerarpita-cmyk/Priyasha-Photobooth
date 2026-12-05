@@ -95,16 +95,34 @@
     </form>
   </dialog>
 
-  <!-- View strip -->
-  <dialog id="stripDlg" class="strip-dlg">
-    <div class="dlg">
-      <button class="close-x" id="stripClose" type="button" aria-label="Close">×</button>
-      <img id="stripImg" alt="Photo strip">
-      <p class="muted center" id="stripCaption"></p>
-      <div class="dlg-actions center">
-        <button class="btn primary" id="stripDownload" type="button">Download PNG</button>
-        <button class="btn soft" id="stripShare" type="button" hidden>Share</button>
-        <button class="btn soft danger" id="stripDelete" type="button">Delete</button>
+  <!-- Decorate strip (sticker editor) -->
+  <dialog id="editorDlg" class="editor-dlg">
+    <div class="editor">
+      <button class="close-x" id="editorClose" type="button" aria-label="Close">×</button>
+      <div class="canvas-wrap">
+        <canvas id="editCanvas" width="720" height="2264" aria-label="Your photo strip"></canvas>
+      </div>
+      <div class="tools">
+        <h3>Decorate</h3>
+        <p class="muted small-text readonly-note">This strip was made before decorating was added, so it can only be downloaded.</p>
+        <div class="tools-edit">
+          <p class="tool-label">Strip colour</p>
+          <div class="swatches" id="swatches"></div>
+          <p class="tool-label">Stickers</p>
+          <div class="sticker-grid" id="stickerGrid"></div>
+          <div class="word-grid" id="wordGrid"></div>
+          <p class="muted tip">Tap to add · drag to move · <b>↻</b> resize &amp; rotate · <b>×</b> remove</p>
+          <div class="sel-actions">
+            <button class="btn soft small" id="removeStickerBtn" type="button">Remove sticker</button>
+            <button class="link-btn" id="clearStickersBtn" type="button">Clear all</button>
+          </div>
+        </div>
+        <div class="editor-actions">
+          <button class="btn primary" id="editorDownload" type="button">⤓ Download strip</button>
+          <button class="btn soft" id="editorShare" type="button" hidden>Share</button>
+          <button class="btn soft" id="editorDone" type="button">Done</button>
+          <button class="link-btn danger-link" id="editorDelete" type="button">Delete this strip</button>
+        </div>
       </div>
     </div>
   </dialog>

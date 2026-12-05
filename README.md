@@ -29,7 +29,8 @@ The camera only works on an **https** link, which both of these give you.
 ## Using it
 
 - **Edit title:** tap *Edit title* in the top corner. "Priyasha's" stays fixed and you only change the occasion (28th, Graduation, Wedding…). The title shows on the page and on every new strip, and the browser remembers it for next time. Strips you already took keep the title they were made with. To change the fixed name itself, edit `NAME` at the top of `app.js`.
-- **Download or share:** tap a strip in the gallery. On phones the *Share* button opens the share sheet (WhatsApp, Photos and so on).
+- **Decorate:** after the four photos, the strip opens in *Decorate*. Tap a sticker to add it, drag it to move, drag the ↻ corner to resize and rotate, and tap × (or *Remove sticker*) to delete it. Pick a plain strip colour from the swatches; the last colour picked becomes the default for new strips. Tap any strip on the wall to decorate it again later.
+- **Download or share:** *Download strip* saves just the finished strip as a PNG, with its stickers and colour. On phones the *Share* button opens the share sheet (WhatsApp, Photos and so on).
 - **Gallery:** strips are saved in the browser on that device, so they survive a refresh. Use *Clear gallery* to start fresh for a new event.
 - **Play Reel:** a fullscreen slideshow of every strip with a title card at the start. Tap the left or right side (or use the arrow keys) to skip, and press Esc or × to close.
 - **Export reel:**

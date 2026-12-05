@@ -166,6 +166,7 @@
     return {
       all: () => run('readonly', (s) => s.getAll()).catch(() => []),
       add: (rec) => run('readwrite', (s) => s.add(rec)).catch(() => memId++),
+      put: (rec) => run('readwrite', (s) => s.put(rec)).catch(() => {}),
       remove: (id) => run('readwrite', (s) => s.delete(id)).catch(() => {}),
       clear: () => run('readwrite', (s) => s.clear()).catch(() => {}),
     };
@@ -310,15 +311,16 @@
       }
       startBtn.textContent = 'Printing…';
       $('#shotLabel').textContent = 'Printing your strip…';
-      const created = new Date();
-      const blob = await composeStrip(shots, state.title, created);
-      const rec = { blob, created: created.getTime(), title: state.title };
-      rec.id = await store.add({ blob, created: rec.created, title: rec.title });
-      rec.url = URL.createObjectURL(blob);
+      const rec = { created: Date.now(), title: state.title, bg: defaultStripColor(), stickers: [] };
+      rec.photos = await Promise.all(shots.map(canvasToJpeg));
+      rec.blob = await renderStripBlob(rec, shots);
+      rec.id = await store.add(persist(rec));
+      rec.url = URL.createObjectURL(rec.blob);
+      rec._imgs = shots;
       state.strips.push(rec);
       renderGallery();
       await burst();
-      openStrip(rec);
+      openEditor(rec);
     } catch (err) {
       console.error(err);
       toast('Something went wrong — please try again.');
@@ -417,40 +419,116 @@
     return ctx.measureText(text).width;
   }
 
-  /* ================= Strip composition ================= */
-  async function composeStrip(shots, title, date) {
-    await ensureFonts();
+  /* ================= Strip rendering ================= */
+  // Plain strip colours guests can pick while decorating. The last one picked becomes the default.
+  const STRIP_COLORS = [
+    { name: 'White', value: '#ffffff' },
+    { name: 'Cream', value: '#fbf5ea' },
+    { name: 'Lilac', value: '#e6d9f7' },
+    { name: 'Pink', value: '#fbdbe8' },
+    { name: 'Butter', value: '#fff0c4' },
+    { name: 'Mint', value: '#d6f2ea' },
+    { name: 'Plum', value: '#3d2470' },
+    { name: 'Black', value: '#151217' },
+  ];
+  const COLOR_KEY = 'photobooth.stripColor';
+  function defaultStripColor() {
+    try { return localStorage.getItem(COLOR_KEY) || STRIP_BG; } catch { return STRIP_BG; }
+  }
+  function isDark(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) < 140;
+  }
+
+  const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  const WORD_COLORS = [COLORS.pink, COLORS.butter, COLORS.mint, COLORS.lilac];
+
+  // Half-width / half-height of a sticker before rotation (strip px)
+  function stickerBox(ctx, s) {
+    if (s.type === 'word') {
+      ctx.font = `800 ${s.size * 0.48}px ${DISPLAY}`;
+      return { hw: ctx.measureText(s.value).width / 2 + s.size * 0.38, hh: s.size / 2 };
+    }
+    return { hw: s.size * 0.55, hh: s.size * 0.55 };
+  }
+
+  function drawSticker(ctx, s) {
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(s.rot || 0);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (s.type === 'word') {
+      const { hw, hh } = stickerBox(ctx, s);
+      roundRectPath(ctx, -hw, -hh, hw * 2, hh * 2, hh);
+      ctx.fillStyle = s.color || COLORS.pink;
+      ctx.fill();
+      ctx.lineWidth = Math.max(2, s.size * 0.06);
+      ctx.strokeStyle = COLORS.plum;
+      ctx.stroke();
+      ctx.fillStyle = COLORS.plum;
+      ctx.font = `800 ${s.size * 0.48}px ${DISPLAY}`;
+      ctx.fillText(s.value, 0, s.size * 0.03);
+    } else {
+      ctx.font = `${s.size}px ${EMOJI_FONT}`;
+      ctx.fillText(s.value, 0, s.size * 0.06);
+    }
+    ctx.restore();
+  }
+
+  // Draws the whole strip: plain colour, photos, title + date, stickers.
+  function drawStrip(ctx, rec, imgs) {
     const { w, h, pad, gap, photoW, photoH, footer } = STRIP;
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext('2d');
-
-    // One plain colour, square corners: a classic booth strip, ready for stickers.
-    ctx.fillStyle = STRIP_BG;
+    const bg = rec.bg || STRIP_BG;
+    const dark = isDark(bg);
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
+    imgs.forEach((img, i) => ctx.drawImage(img, pad, pad + i * (photoH + gap), photoW, photoH));
 
-    shots.forEach((shot, i) => {
-      ctx.drawImage(shot, pad, pad + i * (photoH + gap), photoW, photoH);
-    });
-
-    // Footer: title, then the date in small spaced capitals
     const fy = h - footer;
     const cx = w / 2;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = COLORS.plum;
-    fitFont(ctx, title, 800, 58, w - pad * 2 - 40, DISPLAY);
-    ctx.fillText(title, cx, fy + 102);
-
-    ctx.fillStyle = COLORS.muted;
+    ctx.fillStyle = dark ? '#ffffff' : COLORS.plum;
+    fitFont(ctx, rec.title, 800, 58, w - pad * 2 - 40, DISPLAY);
+    ctx.fillText(rec.title, cx, fy + 102);
+    ctx.fillStyle = dark ? 'rgba(255,255,255,0.72)' : COLORS.muted;
     ctx.font = `500 20px ${FONT}`;
     if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
-    ctx.fillText(formatDate(date).toUpperCase(), cx, fy + 150);
+    ctx.fillText(formatDate(new Date(rec.created)).toUpperCase(), cx, fy + 150);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
 
+    (rec.stickers || []).forEach((s) => drawSticker(ctx, s));
+  }
+
+  async function renderStripBlob(rec, imgs) {
+    await ensureFonts();
+    const c = document.createElement('canvas');
+    c.width = STRIP.w;
+    c.height = STRIP.h;
+    drawStrip(c.getContext('2d'), rec, imgs);
     return new Promise((resolve, reject) =>
       c.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'));
+  }
+
+  const canvasToJpeg = (c) => new Promise((resolve, reject) =>
+    c.toBlob((b) => (b ? resolve(b) : reject(new Error('jpeg failed'))), 'image/jpeg', 0.92));
+
+  function loadBlobImage(blob) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+      img.src = url;
+    });
+  }
+
+  // What gets saved in IndexedDB (no object URLs or decoded images)
+  function persist(rec) {
+    const o = { blob: rec.blob, created: rec.created, title: rec.title, photos: rec.photos, bg: rec.bg, stickers: rec.stickers };
+    if (rec.id !== undefined) o.id = rec.id;
+    return o;
   }
 
   /* ================= Confetti burst (page) ================= */
@@ -531,7 +609,7 @@
       img.width = STRIP.w;
       img.height = STRIP.h;
       btn.appendChild(img);
-      btn.addEventListener('click', () => openStrip(rec));
+      btn.addEventListener('click', () => openEditor(rec));
       grid.appendChild(btn);
     }
     const n = state.strips.length;
@@ -544,17 +622,6 @@
 
   function stripFilename(rec) {
     return `${slug(rec.title)}-${stamp(new Date(rec.created))}.png`;
-  }
-
-  let currentStrip = null;
-  function openStrip(rec) {
-    currentStrip = rec;
-    $('#stripImg').src = rec.url;
-    $('#stripCaption').textContent = `${rec.title} · ${new Date(rec.created).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-    const file = new File([rec.blob], stripFilename(rec), { type: 'image/png' });
-    $('#stripShare').hidden = !canShareFile(file);
-    const dlg = $('#stripDlg');
-    if (!dlg.open) dlg.showModal();
   }
 
   /* ================= Reel rendering (shared by live reel + exports) ================= */
@@ -900,27 +967,302 @@
     }
   });
 
-  // Strip dialog
-  const stripDlg = $('#stripDlg');
-  $('#stripClose').addEventListener('click', () => stripDlg.close());
-  stripDlg.addEventListener('click', (e) => { if (e.target === stripDlg) stripDlg.close(); });
-  $('#stripDownload').addEventListener('click', () => {
-    if (currentStrip) downloadBlob(currentStrip.blob, stripFilename(currentStrip));
+  /* ================= Decorate (sticker editor) ================= */
+  const EMOJI_STICKERS = ['🎂', '🎉', '🥳', '🎈', '👑', '💖', '💜', '✨', '⭐', '🌸', '🦋', '🎀',
+    '🥂', '🍾', '😎', '💋', '🌈', '🍰', '📸', '🫶', '🔥', '🍓', '🪩', '🤍'];
+  const WORD_STICKERS = ['yay!', 'xoxo', 'besties', 'cheers!', 'omg', 'love u', 'iconic', 'party!'];
+
+  const editorDlg = $('#editorDlg');
+  const edCanvas = $('#editCanvas');
+  const ed = { rec: null, imgs: null, flat: null, sel: -1, drag: null, dirty: false, raf: 0, saving: Promise.resolve() };
+  let saveTimer = 0;
+
+  async function openEditor(rec) {
+    ed.rec = rec;
+    ed.sel = -1;
+    ed.drag = null;
+    ed.dirty = false;
+    if (!rec.stickers) rec.stickers = [];
+    if (!rec.bg) rec.bg = STRIP_BG;
+    ed.imgs = null;
+    ed.flat = null;
+    if (Array.isArray(rec.photos) && rec.photos.length === SHOTS) {
+      try { ed.imgs = rec._imgs || (rec._imgs = await Promise.all(rec.photos.map(loadBlobImage))); } catch { ed.imgs = null; }
+    }
+    if (ed.imgs) { edCanvas.width = STRIP.w; edCanvas.height = STRIP.h; }
+    else { ed.flat = await loadBlobImage(rec.blob); edCanvas.width = ed.flat.width; edCanvas.height = ed.flat.height; }
+    editorDlg.classList.toggle('readonly', !ed.imgs);
+    await ensureFonts();
+    renderSwatches();
+    updateSelUI();
+    $('#editorShare').hidden = !canShareFile(new File([rec.blob], stripFilename(rec), { type: 'image/png' }));
+    if (!editorDlg.open) editorDlg.showModal();
+    $('#editorDone').focus();
+    requestAnimationFrame(redraw);
+  }
+
+  function pxPerCss() {
+    const r = edCanvas.getBoundingClientRect();
+    return r.width ? edCanvas.width / r.width : 1;
+  }
+
+  function handles(s) {
+    const { hw, hh } = stickerBox(edCanvas.getContext('2d'), s);
+    const m = 8 * pxPerCss();
+    const c = Math.cos(s.rot), sn = Math.sin(s.rot);
+    const at = (lx, ly) => ({ x: s.x + lx * c - ly * sn, y: s.y + lx * sn + ly * c });
+    return { hw, hh, m, rotate: at(hw + m, hh + m), del: at(-hw - m, -hh - m) };
+  }
+
+  // Selection box + handles are drawn on the editor canvas only, never into the saved strip.
+  function drawSelection(ctx, s) {
+    const k = pxPerCss();
+    const { hw, hh, m } = handles(s);
+    const r = 13 * k;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(s.rot);
+    ctx.setLineDash([6 * k, 5 * k]);
+    ctx.lineWidth = 2 * k;
+    ctx.strokeStyle = COLORS.plum;
+    ctx.strokeRect(-hw - m, -hh - m, (hw + m) * 2, (hh + m) * 2);
+    ctx.setLineDash([]);
+    const knob = (x, y, fill, glyph) => {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = COLORS.plum;
+      ctx.font = `700 ${r * 1.3}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(glyph, x, y + r * 0.06);
+    };
+    knob(hw + m, hh + m, '#ffffff', '↻');
+    knob(-hw - m, -hh - m, COLORS.pink, '×');
+    ctx.restore();
+  }
+
+  function redraw() {
+    ed.raf = 0;
+    const ctx = edCanvas.getContext('2d');
+    if (ed.flat) { ctx.drawImage(ed.flat, 0, 0); return; }
+    if (!ed.imgs) return;
+    drawStrip(ctx, ed.rec, ed.imgs);
+    if (ed.sel >= 0) drawSelection(ctx, ed.rec.stickers[ed.sel]);
+  }
+  const scheduleRedraw = () => { if (!ed.raf) ed.raf = requestAnimationFrame(redraw); };
+
+  function changed() {
+    ed.dirty = true;
+    scheduleRedraw();
+    updateSelUI();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function trySave() {
+      if (ed.drag) { saveTimer = setTimeout(trySave, 400); return; }
+      commitEdits();
+    }, 600);
+  }
+
+  // Re-render the clean strip (no handles) and save it to the gallery.
+  function commitEdits() {
+    const rec = ed.rec, imgs = ed.imgs;
+    ed.saving = ed.saving.then(async () => {
+      if (!rec || !imgs || !ed.dirty || ed.rec !== rec) return;
+      ed.dirty = false;
+      rec.blob = await renderStripBlob(rec, imgs);
+      URL.revokeObjectURL(rec.url);
+      rec.url = URL.createObjectURL(rec.blob);
+      imgCache.delete(rec.id);
+      await store.put(persist(rec));
+      renderGallery();
+    }).catch((e) => console.error(e));
+    return ed.saving.then(() => rec);
+  }
+
+  function updateSelUI() {
+    $('#removeStickerBtn').disabled = ed.sel < 0;
+    $('#clearStickersBtn').disabled = !ed.rec || !ed.rec.stickers.length;
+  }
+
+  function addSticker(s) {
+    if (!ed.imgs) return;
+    const st = ed.rec.stickers;
+    const slot = st.length % SHOTS;
+    s.x = STRIP.w / 2 + (Math.random() - 0.5) * STRIP.photoW * 0.5;
+    s.y = STRIP.pad + slot * (STRIP.photoH + STRIP.gap) + STRIP.photoH * (0.3 + Math.random() * 0.4);
+    s.rot = (Math.random() - 0.5) * 0.4;
+    st.push(s);
+    ed.sel = st.length - 1;
+    changed();
+  }
+
+  function removeSelected() {
+    if (ed.sel < 0) return;
+    ed.rec.stickers.splice(ed.sel, 1);
+    ed.sel = -1;
+    changed();
+  }
+
+  function renderSwatches() {
+    const host = $('#swatches');
+    host.textContent = '';
+    for (const c of STRIP_COLORS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch';
+      b.style.background = c.value;
+      b.title = c.name;
+      b.setAttribute('aria-label', `${c.name} strip`);
+      b.setAttribute('aria-pressed', String(ed.rec.bg === c.value));
+      b.addEventListener('click', () => {
+        ed.rec.bg = c.value;
+        try { localStorage.setItem(COLOR_KEY, c.value); } catch {}
+        renderSwatches();
+        changed();
+      });
+      host.appendChild(b);
+    }
+  }
+
+  function buildStickerTray() {
+    const grid = $('#stickerGrid');
+    EMOJI_STICKERS.forEach((em) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sticker-btn';
+      b.textContent = em;
+      b.setAttribute('aria-label', `Add ${em} sticker`);
+      b.addEventListener('click', () => addSticker({ type: 'emoji', value: em, size: 130 }));
+      grid.appendChild(b);
+    });
+    const words = $('#wordGrid');
+    WORD_STICKERS.forEach((w, i) => {
+      const color = WORD_COLORS[i % WORD_COLORS.length];
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'word-btn';
+      b.textContent = w;
+      b.style.background = color;
+      b.setAttribute('aria-label', `Add "${w}" sticker`);
+      b.addEventListener('click', () => addSticker({ type: 'word', value: w, size: 84, color }));
+      words.appendChild(b);
+    });
+  }
+
+  function toStrip(e) {
+    const r = edCanvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * edCanvas.width / r.width, y: (e.clientY - r.top) * edCanvas.height / r.height };
+  }
+
+  function hitSticker(s, p) {
+    const { hw, hh } = stickerBox(edCanvas.getContext('2d'), s);
+    const dx = p.x - s.x, dy = p.y - s.y;
+    const c = Math.cos(-s.rot), sn = Math.sin(-s.rot);
+    return Math.abs(dx * c - dy * sn) <= hw && Math.abs(dx * sn + dy * c) <= hh;
+  }
+
+  edCanvas.addEventListener('pointerdown', (e) => {
+    if (!ed.imgs) return;
+    e.preventDefault();
+    const p = toStrip(e);
+    const st = ed.rec.stickers;
+    const reach = 22 * pxPerCss();
+    if (ed.sel >= 0) {
+      const s = st[ed.sel];
+      const hd = handles(s);
+      if (Math.hypot(p.x - hd.del.x, p.y - hd.del.y) <= reach) { removeSelected(); return; }
+      if (Math.hypot(p.x - hd.rotate.x, p.y - hd.rotate.y) <= reach) {
+        ed.drag = {
+          mode: 'transform', size: s.size, rot: s.rot,
+          dist: Math.max(1, Math.hypot(p.x - s.x, p.y - s.y)),
+          angle: Math.atan2(p.y - s.y, p.x - s.x),
+        };
+        edCanvas.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
+    for (let i = st.length - 1; i >= 0; i--) {
+      if (hitSticker(st[i], p)) {
+        const [s] = st.splice(i, 1);
+        st.push(s); // bring to front
+        ed.sel = st.length - 1;
+        ed.drag = { mode: 'move', dx: p.x - s.x, dy: p.y - s.y };
+        edCanvas.setPointerCapture(e.pointerId);
+        if (i !== st.length - 1) changed(); else { updateSelUI(); scheduleRedraw(); }
+        return;
+      }
+    }
+    ed.sel = -1;
+    updateSelUI();
+    scheduleRedraw();
   });
-  $('#stripShare').addEventListener('click', () => {
-    if (!currentStrip) return;
-    shareFile(new File([currentStrip.blob], stripFilename(currentStrip), { type: 'image/png' }), currentStrip.title);
+
+  edCanvas.addEventListener('pointermove', (e) => {
+    if (!ed.drag || ed.sel < 0) return;
+    const p = toStrip(e);
+    const s = ed.rec.stickers[ed.sel];
+    if (ed.drag.mode === 'move') {
+      s.x = Math.max(0, Math.min(STRIP.w, p.x - ed.drag.dx));
+      s.y = Math.max(0, Math.min(STRIP.h, p.y - ed.drag.dy));
+    } else {
+      const d = Math.hypot(p.x - s.x, p.y - s.y);
+      s.size = Math.max(36, Math.min(640, ed.drag.size * d / ed.drag.dist));
+      s.rot = ed.drag.rot + Math.atan2(p.y - s.y, p.x - s.x) - ed.drag.angle;
+    }
+    changed();
   });
-  $('#stripDelete').addEventListener('click', async () => {
-    if (!currentStrip || !confirm('Delete this strip?')) return;
-    const rec = currentStrip;
+  const endDrag = () => { ed.drag = null; };
+  edCanvas.addEventListener('pointerup', endDrag);
+  edCanvas.addEventListener('pointercancel', endDrag);
+
+  $('#removeStickerBtn').addEventListener('click', removeSelected);
+  $('#clearStickersBtn').addEventListener('click', () => {
+    if (!ed.rec.stickers.length || !confirm('Remove all stickers from this strip?')) return;
+    ed.rec.stickers = [];
+    ed.sel = -1;
+    changed();
+  });
+
+  $('#editorClose').addEventListener('click', () => editorDlg.close());
+  $('#editorDone').addEventListener('click', () => editorDlg.close());
+  editorDlg.addEventListener('close', () => {
+    ed.sel = -1;
+    clearTimeout(saveTimer);
+    commitEdits();
+  });
+
+  // Download / share the finished strip image only.
+  async function finishedStrip() {
+    ed.sel = -1;
+    scheduleRedraw();
+    clearTimeout(saveTimer);
+    return commitEdits();
+  }
+  $('#editorDownload').addEventListener('click', async () => {
+    const rec = await finishedStrip();
+    if (rec) downloadBlob(rec.blob, stripFilename(rec));
+  });
+  $('#editorShare').addEventListener('click', async () => {
+    const rec = await finishedStrip();
+    if (rec) shareFile(new File([rec.blob], stripFilename(rec), { type: 'image/png' }), rec.title);
+  });
+  $('#editorDelete').addEventListener('click', async () => {
+    const rec = ed.rec;
+    if (!rec || !confirm('Delete this strip?')) return;
+    ed.dirty = false;
+    ed.rec = null;
+    editorDlg.close();
+    await ed.saving;
     await store.remove(rec.id);
     state.strips = state.strips.filter((s) => s !== rec);
     imgCache.delete(rec.id);
     URL.revokeObjectURL(rec.url);
-    stripDlg.close();
     renderGallery();
   });
+
+  buildStickerTray();
 
   // Gallery actions
   $('#reelBtn').addEventListener('click', openReel);
@@ -968,6 +1310,11 @@
       if (e.key === 'Escape') closeReel();
       else if (e.key === 'ArrowRight') reelJump(1);
       else if (e.key === 'ArrowLeft') reelJump(-1);
+      return;
+    }
+    if (editorDlg.open && (e.key === 'Delete' || e.key === 'Backspace') && ed.sel >= 0) {
+      e.preventDefault();
+      removeSelected();
       return;
     }
     const anyDialog = document.querySelector('dialog[open]');
