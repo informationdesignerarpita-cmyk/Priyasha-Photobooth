@@ -366,6 +366,18 @@ dialog::backdrop { background: rgba(45, 25, 85, 0.5); -webkit-backdrop-filter: b
 .center { text-align: center; justify-content: center; }
 .small-text { font-size: 0.85rem; margin-top: 10px; }
 
+.title-field {
+  display: flex; align-items: center; gap: 0;
+  border: 2px solid var(--plum); border-radius: 14px; background: #fff;
+  overflow: hidden;
+}
+.title-field:focus-within { box-shadow: 0 0 0 4px rgba(255, 143, 190, 0.45); }
+.title-prefix {
+  padding: 12px 6px 12px 14px;
+  font-family: var(--display); font-weight: 800; font-size: 1.2rem;
+  color: var(--plum); white-space: nowrap;
+}
+.title-field input[type="text"] { border: 0 !important; box-shadow: none !important; padding-left: 4px !important; min-width: 0; }
 .dlg input[type="text"] {
   width: 100%;
   font: inherit; font-size: 1.2rem; font-weight: 500;

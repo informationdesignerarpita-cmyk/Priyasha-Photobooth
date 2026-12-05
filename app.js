@@ -2,8 +2,20 @@
   'use strict';
 
   /* ================= Settings ================= */
-  const DEFAULT_TITLE = "Priyasha's 28th";
-  const TITLE_KEY = 'photobooth.title';
+  // The title is always NAME + an editable occasion, e.g. "Priyasha's" + "Graduation".
+  const NAME = "Priyasha's";
+  const DEFAULT_OCCASION = '28th';
+  const OCCASION_KEY = 'photobooth.occasion';
+  const fullTitle = (occasion) => `${NAME} ${occasion}`;
+  function loadOccasion() {
+    try {
+      const saved = localStorage.getItem(OCCASION_KEY);
+      if (saved) return saved;
+      const old = localStorage.getItem('photobooth.title'); // older versions stored the whole title
+      if (old && old.startsWith(NAME + ' ')) return old.slice(NAME.length + 1);
+    } catch {}
+    return DEFAULT_OCCASION;
+  }
   const SHOTS = 4;
   const COUNT_FROM = 3;
 
@@ -105,7 +117,8 @@
 
   /* ================= Title ================= */
   const state = {
-    title: localStorage.getItem(TITLE_KEY) || DEFAULT_TITLE,
+    occasion: loadOccasion(),
+    get title() { return fullTitle(this.occasion); },
     stream: null,
     facing: 'user',
     busy: false,
@@ -114,13 +127,14 @@
 
   function renderTitle() {
     $('#eventTitle').textContent = state.title;
+    $('#titlePrefix').textContent = NAME;
     $('#eventDate').textContent = formatDate(new Date());
     document.title = `${state.title} · Photobooth`;
   }
 
-  function setTitle(t) {
-    state.title = (t || '').trim() || DEFAULT_TITLE;
-    try { localStorage.setItem(TITLE_KEY, state.title); } catch {}
+  function setOccasion(o) {
+    state.occasion = (o || '').trim() || DEFAULT_OCCASION;
+    try { localStorage.setItem(OCCASION_KEY, state.occasion); } catch {}
     renderTitle();
   }
 
@@ -872,16 +886,16 @@
   // Title editing
   const settingsDlg = $('#settingsDlg');
   $('#editBtn').addEventListener('click', () => {
-    $('#titleInput').value = state.title;
+    $('#titleInput').value = state.occasion;
     settingsDlg.returnValue = '';
     settingsDlg.showModal();
     setTimeout(() => $('#titleInput').select(), 50);
   });
   $('#cancelTitleBtn').addEventListener('click', () => settingsDlg.close('cancel'));
-  $('#resetTitleBtn').addEventListener('click', () => { $('#titleInput').value = DEFAULT_TITLE; $('#titleInput').focus(); });
+  $('#resetTitleBtn').addEventListener('click', () => { $('#titleInput').value = DEFAULT_OCCASION; $('#titleInput').focus(); });
   settingsDlg.addEventListener('close', () => {
     if (settingsDlg.returnValue === 'save') {
-      setTitle($('#titleInput').value);
+      setOccasion($('#titleInput').value);
       toast('Title saved');
     }
   });

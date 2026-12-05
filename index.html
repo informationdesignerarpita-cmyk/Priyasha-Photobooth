@@ -81,8 +81,11 @@
   <dialog id="settingsDlg">
     <form method="dialog" class="dlg" id="settingsForm">
       <h3>Event title</h3>
-      <p class="muted">Shown on the page and printed on every strip. It's remembered for next time.</p>
-      <input id="titleInput" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Priyasha's 28th">
+      <p class="muted">Change the occasion. It's shown on the page, printed on every new strip, and remembered for next time.</p>
+      <label class="title-field">
+        <span class="title-prefix" id="titlePrefix">Priyasha's</span>
+        <input id="titleInput" type="text" maxlength="28" autocomplete="off" spellcheck="false" placeholder="Graduation, Wedding…" aria-label="Occasion">
+      </label>
       <div class="dlg-actions">
         <button class="link-btn" id="resetTitleBtn" type="button">Reset to default</button>
         <span class="spacer"></span>
