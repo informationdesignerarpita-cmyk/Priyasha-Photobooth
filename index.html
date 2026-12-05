@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#e7dcf7">
+  <meta name="description" content="A little digital photobooth: four photos, one strip.">
+  <title>Photobooth</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📸</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <p class="eyebrow">✦ Photobooth ✦</p>
+      <h1 id="eventTitle">Priyasha's 28th</h1>
+      <p class="date" id="eventDate"></p>
+    </div>
+    <button class="btn soft small" id="editBtn" type="button" aria-label="Edit event title">
+      <span aria-hidden="true">✎</span> Edit title
+    </button>
+  </header>
+
+  <main class="layout">
+    <!-- Booth -->
+    <section class="card booth" aria-label="Camera">
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted autoplay></video>
+        <div class="stage-msg" id="stageMsg">
+          <p id="stageMsgText">Allow camera access to start the booth.</p>
+          <button class="btn primary" id="enableCamBtn" type="button">Turn on camera</button>
+        </div>
+        <div class="shot-label" id="shotLabel" hidden></div>
+        <div class="countdown" id="countdown" aria-live="assertive"></div>
+        <div class="flash" id="flash"></div>
+        <div class="dots" id="dots" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      </div>
+
+      <div class="controls">
+        <button class="btn primary big" id="startBtn" type="button">Start</button>
+        <button class="btn soft" id="flipBtn" type="button" hidden aria-label="Switch camera">⟲ Flip</button>
+      </div>
+      <p class="hint">Tap <strong>Start</strong> (or press Space) · 3‑2‑1 · four photos · one strip</p>
+    </section>
+
+    <!-- Gallery -->
+    <section class="card gallery" aria-label="Gallery">
+      <div class="gallery-head">
+        <h2>Gallery <span class="count" id="count">0</span></h2>
+        <div class="gallery-actions">
+          <button class="btn primary small" id="reelBtn" type="button">▶ Play Reel</button>
+          <button class="btn soft small" id="exportBtn" type="button">⤓ Export reel</button>
+        </div>
+      </div>
+      <div class="grid" id="grid"></div>
+      <p class="empty" id="empty">No strips yet. Your photo strips will appear here.</p>
+      <div class="gallery-foot">
+        <button class="link-btn" id="clearBtn" type="button">Clear gallery</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">Photos stay on this device. Nothing is uploaded.</footer>
+
+  <!-- Edit title -->
+  <dialog id="settingsDlg">
+    <form method="dialog" class="dlg" id="settingsForm">
+      <h3>Event title</h3>
+      <p class="muted">Shown on the page and printed on every strip. It's remembered for next time.</p>
+      <input id="titleInput" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Priyasha's 28th">
+      <div class="dlg-actions">
+        <button class="link-btn" id="resetTitleBtn" type="button">Reset to default</button>
+        <span class="spacer"></span>
+        <button class="btn soft" id="cancelTitleBtn" type="button">Cancel</button>
+        <button class="btn primary" id="saveTitleBtn" value="save" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- View strip -->
+  <dialog id="stripDlg" class="strip-dlg">
+    <div class="dlg">
+      <button class="close-x" id="stripClose" type="button" aria-label="Close">×</button>
+      <img id="stripImg" alt="Photo strip">
+      <p class="muted center" id="stripCaption"></p>
+      <div class="dlg-actions center">
+        <button class="btn primary" id="stripDownload" type="button">Download PNG</button>
+        <button class="btn soft" id="stripShare" type="button" hidden>Share</button>
+        <button class="btn soft danger" id="stripDelete" type="button">Delete</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Export reel -->
+  <dialog id="exportDlg">
+    <div class="dlg">
+      <button class="close-x" id="exportClose" type="button" aria-label="Close">×</button>
+      <h3>Export the reel</h3>
+      <div id="exportChoose">
+        <p class="muted">Turn every strip into one file to share.</p>
+        <div class="choices">
+          <button class="choice" id="exportVideoBtn" type="button">
+            <strong>Video</strong>
+            <span>Smooth fades, best quality. Plays in real time while it records.</span>
+          </button>
+          <button class="choice" id="exportGifBtn" type="button">
+            <strong>GIF</strong>
+            <span>Loops anywhere, smaller size, simpler slideshow.</span>
+          </button>
+        </div>
+      </div>
+      <div id="exportWork" hidden>
+        <p id="exportStatus">Working…</p>
+        <div class="bar"><div id="exportBar"></div></div>
+        <p class="muted small-text">Keep this tab open until it's finished.</p>
+      </div>
+      <div id="exportDone" hidden>
+        <p id="exportDoneText">Your reel is ready.</p>
+        <div class="dlg-actions center">
+          <button class="btn primary" id="exportDownload" type="button">Download</button>
+          <button class="btn soft" id="exportShare" type="button" hidden>Share</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Fullscreen reel -->
+  <div class="reel" id="reel" hidden>
+    <canvas id="reelCanvas"></canvas>
+    <button class="reel-close" id="reelClose" type="button" aria-label="Close reel">×</button>
+    <button class="reel-nav prev" id="reelPrev" type="button" aria-label="Previous">‹</button>
+    <button class="reel-nav next" id="reelNext" type="button" aria-label="Next">›</button>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="gif.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
