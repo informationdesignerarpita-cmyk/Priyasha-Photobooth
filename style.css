@@ -530,14 +530,18 @@ dialog::backdrop { background: rgba(45, 25, 85, 0.5); -webkit-backdrop-filter: b
   touch-action: manipulation;
 }
 .word-grid { display: flex; flex-wrap: wrap; gap: 7px; }
+.word-grid { gap: 2px 4px; }
 .word-btn {
   cursor: pointer;
-  font-family: var(--display); font-weight: 800; font-size: 0.95rem; color: var(--plum);
-  border: 2px solid var(--plum); border-radius: 999px; padding: 5px 11px;
-  box-shadow: 0 3px 0 var(--plum);
+  font-family: "Instrument Serif", Georgia, serif; font-style: italic; font-weight: 400;
+  font-size: 1.45rem; line-height: 1.1; color: var(--plum);
+  background: none; border: 0; border-radius: 8px; padding: 2px 7px;
   touch-action: manipulation;
 }
-.sticker-btn:active, .word-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--plum); }
+.word-btn:hover { background: var(--lilac-100); }
+.word-btn:active { transform: translateY(1px); }
+.sticker-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--plum); }
+.tool-label.small-label span { text-transform: none; letter-spacing: 0; font-weight: 500; opacity: 0.75; }
 .tip { margin: 0; font-size: 0.85rem; }
 .sel-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .editor-actions {
@@ -559,7 +563,7 @@ dialog::backdrop { background: rgba(45, 25, 85, 0.5); -webkit-backdrop-filter: b
   .tools h3 { font-size: 1.25rem; }
   .sticker-grid { grid-template-columns: repeat(3, 1fr); gap: 5px; }
   .sticker-btn { font-size: 1.3rem; border-radius: 10px; }
-  .word-btn { font-size: 0.82rem; padding: 4px 9px; }
+  .word-btn { font-size: 1.2rem; padding: 2px 5px; }
   .swatch { width: 28px; height: 28px; }
   .style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .style-btn { font-size: 0.66rem; padding: 3px 3px 4px; border-radius: 9px; }

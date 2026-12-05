@@ -112,7 +112,7 @@
   function ensureFonts() {
     if (!fontsReady) {
       fontsReady = (document.fonts && document.fonts.load)
-        ? Promise.all(['400 40px Outfit', '500 40px Outfit', '600 40px Outfit', '700 40px Outfit', '800 40px "Bricolage Grotesque"'].map((f) => document.fonts.load(f))).catch(() => {})
+        ? Promise.all(['400 40px Outfit', '500 40px Outfit', '600 40px Outfit', '700 40px Outfit', '800 40px "Bricolage Grotesque"', 'italic 400 40px "Instrument Serif"'].map((f) => document.fonts.load(f))).catch(() => {})
         : Promise.resolve();
     }
     return fontsReady;
@@ -646,13 +646,33 @@
   }
 
   const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
-  const WORD_COLORS = [COLORS.pink, COLORS.butter, COLORS.mint, COLORS.lilac];
+  // Word stickers are plain serif text in one of these colours.
+  const SERIF = '"Instrument Serif", "Cormorant Garamond", Georgia, "Times New Roman", serif';
+  const WORD_COLORS = [
+    { name: 'White', value: '#ffffff' },
+    { name: 'Plum', value: '#3d2470' },
+    { name: 'Black', value: '#151217' },
+    { name: 'Pink', value: '#ff5fa2' },
+    { name: 'Lilac', value: '#9b7be6' },
+    { name: 'Red', value: '#e0344f' },
+    { name: 'Gold', value: '#d99a1e' },
+    { name: 'Mint', value: '#3fb79a' },
+  ];
+  const WORD_COLOR_KEY = 'photobooth.wordColor';
+  function defaultWordColor() {
+    try {
+      const c = localStorage.getItem(WORD_COLOR_KEY);
+      if (WORD_COLORS.some((w) => w.value === c)) return c;
+    } catch {}
+    return '#3d2470';
+  }
+  const wordFont = (s) => `italic 400 ${Math.round(s.size * 0.7)}px ${SERIF}`;
 
   // Half-width / half-height of a sticker before rotation (strip px)
   function stickerBox(ctx, s) {
     if (s.type === 'word') {
-      ctx.font = `800 ${s.size * 0.48}px ${DISPLAY}`;
-      return { hw: ctx.measureText(s.value).width / 2 + s.size * 0.38, hh: s.size / 2 };
+      ctx.font = wordFont(s);
+      return { hw: ctx.measureText(s.value).width / 2 + s.size * 0.12, hh: s.size * 0.45 };
     }
     return { hw: s.size * 0.55, hh: s.size * 0.55 };
   }
@@ -664,16 +684,9 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     if (s.type === 'word') {
-      const { hw, hh } = stickerBox(ctx, s);
-      roundRectPath(ctx, -hw, -hh, hw * 2, hh * 2, hh);
-      ctx.fillStyle = s.color || COLORS.pink;
-      ctx.fill();
-      ctx.lineWidth = Math.max(2, s.size * 0.06);
-      ctx.strokeStyle = COLORS.plum;
-      ctx.stroke();
-      ctx.fillStyle = COLORS.plum;
-      ctx.font = `800 ${s.size * 0.48}px ${DISPLAY}`;
-      ctx.fillText(s.value, 0, s.size * 0.03);
+      ctx.fillStyle = s.color || COLORS.plum;
+      ctx.font = wordFont(s);
+      ctx.fillText(s.value, 0, s.size * 0.04);
     } else {
       ctx.font = `${s.size}px ${EMOJI_FONT}`;
       ctx.fillText(s.value, 0, s.size * 0.06);
@@ -1697,6 +1710,24 @@
   function updateSelUI() {
     $('#removeStickerBtn').disabled = ed.sel < 0;
     $('#clearStickersBtn').disabled = !ed.rec || !ed.rec.stickers.length;
+    renderWordColors();
+  }
+
+  // Text colour: recolours the selected word, and becomes the colour for new words.
+  function renderWordColors() {
+    const host = $('#wordColors');
+    if (!host) return;
+    const s = ed.rec && ed.sel >= 0 ? ed.rec.stickers[ed.sel] : null;
+    const current = s && s.type === 'word' ? s.color : defaultWordColor();
+    host.textContent = '';
+    for (const c of WORD_COLORS) {
+      host.appendChild(swatchButton(`${c.name} text`, c.value, current === c.value, () => {
+        try { localStorage.setItem(WORD_COLOR_KEY, c.value); } catch {}
+        const sel = ed.rec && ed.sel >= 0 ? ed.rec.stickers[ed.sel] : null;
+        if (sel && sel.type === 'word') { sel.color = c.value; changed(); }
+        else renderWordColors();
+      }));
+    }
   }
 
   function addSticker(s) {
@@ -1855,15 +1886,13 @@
       grid.appendChild(b);
     });
     const words = $('#wordGrid');
-    WORD_STICKERS.forEach((w, i) => {
-      const color = WORD_COLORS[i % WORD_COLORS.length];
+    WORD_STICKERS.forEach((w) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'word-btn';
       b.textContent = w;
-      b.style.background = color;
       b.setAttribute('aria-label', `Add "${w}" sticker`);
-      b.addEventListener('click', () => addSticker({ type: 'word', value: w, size: 84, color }));
+      b.addEventListener('click', () => addSticker({ type: 'word', value: w, size: 130, color: defaultWordColor() }));
       words.appendChild(b);
     });
   }

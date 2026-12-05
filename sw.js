@@ -3,7 +3,7 @@
  * App files are network-first, so a new version shows up straight away when online;
  * fonts are cache-first because they never change.
  */
-const CACHE = 'photobooth-v3';
+const CACHE = 'photobooth-v4';
 const CORE = ['./', './index.html', './style.css', './app.js', './gif.js'];
 
 self.addEventListener('install', (event) => {
