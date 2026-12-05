@@ -12,6 +12,7 @@ A simple digital photobooth in plain HTML, CSS and JS. There's no login and no b
 | `style.css` | Lilac theme, mobile layout |
 | `app.js` | Camera, countdown, strip maker, gallery, reel, exports |
 | `gif.js` | Small built-in GIF encoder (no libraries) |
+| `sw.js` | Lets the booth load offline after the first visit |
 
 ## Host it for free
 
@@ -20,7 +21,7 @@ The camera only works on an **https** link, which both of these give you.
 **Netlify (easiest):** go to <https://app.netlify.com/drop> and drag the whole `photobooth` folder onto the page. You get a link straight away.
 
 **GitHub Pages:**
-1. Create a new public repo and upload these four files to it.
+1. Create a new public repo and upload these five files to it.
 2. Open the repo's **Settings → Pages**. Under Source, choose *Deploy from a branch*, then pick `main` and `/ (root)`.
 3. After about a minute the site is live at `https://<your-username>.github.io/<repo-name>/`.
 
@@ -29,9 +30,11 @@ The camera only works on an **https** link, which both of these give you.
 ## Using it
 
 - **Edit title:** tap *Edit title* in the top corner. "Priyasha's" stays fixed and you only change the occasion (28th, Graduation, Wedding…). The title shows on the page and on every new strip, and the browser remembers it for next time. Strips you already took keep the title they were made with. To change the fixed name itself, edit `NAME` at the top of `app.js`.
-- **Decorate:** after the four photos, the strip opens in *Decorate*. Tap a sticker to add it, drag it to move, drag the ↻ corner to resize and rotate, and tap × (or *Remove sticker*) to delete it. Pick a plain strip colour from the swatches; the last colour picked becomes the default for new strips. Tap any strip on the wall to decorate it again later.
+- **Decorate:** after the four photos, the strip opens in *Decorate*. Tap a sticker to add it, drag it to move, drag the ↻ corner to resize and rotate, and tap × (or *Remove sticker*) to delete it. Pick a plain strip colour from the swatches; the last colour picked becomes the default for new strips.
+- **Edges:** in *Decorate*, pick an *Edge colour* for a thin border and/or *Edge emojis* (hearts, sparkles, flowers, bows…) that run all the way round the strip. The last edge picked becomes the default for new strips. Tap any strip on the wall to decorate it again later.
 - **Download or share:** *Download strip* saves just the finished strip as a PNG, with its stickers and colour. On phones the *Share* button opens the share sheet (WhatsApp, Photos and so on).
-- **Gallery:** strips are saved in the browser on that device, so they survive a refresh. Use *Clear gallery* to start fresh for a new event.
+- **Gallery:** strips are saved in the browser on that device, so they survive a refresh. Use *Clear gallery* to start fresh for a new event. If the device can't save (private browsing, storage full) a message says so, so download the strips you want to keep. Safari can clear saved data from sites you haven't visited in a while, so download favourites after the party.
+- **Offline:** after the first visit the booth loads even with no internet (handy at a venue with bad Wi‑Fi). Updates arrive the next time it's opened online.
 - **Play Reel:** a fullscreen slideshow of every strip with a title card at the start. Tap the left or right side (or use the arrow keys) to skip, and press Esc or × to close.
 - **Export reel:**
   - **Video** has smooth fades. It records in real time (about 3 seconds per strip) and saves as MP4 in Safari and newer Chrome, or as WebM elsewhere.

@@ -57,12 +57,15 @@
   }
 
   let toastTimer;
-  function toast(msg) {
+  function toast(msg, ms = 2600) {
     const t = $('#toast');
+    // Modal dialogs sit above everything else, so show the toast inside the open one
+    const host = document.querySelector('dialog[open]') || document.body;
+    if (t.parentNode !== host) host.appendChild(t);
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+    toastTimer = setTimeout(() => t.classList.remove('show'), ms);
   }
 
   function downloadBlob(blob, filename) {
@@ -122,7 +125,7 @@
     stream: null,
     facing: 'user',
     busy: false,
-    strips: [], // { id, blob, url, created (ms), title }
+    strips: [], // { id, blob, thumb, thumbUrl, photos, created, title, bg, edge, stickers }
   };
 
   function renderTitle() {
@@ -163,12 +166,21 @@
       });
     }
     let memId = 1e9;
+    let warned = false;
+    const failed = (fallback) => (err) => {
+      console.error(err);
+      if (!warned) {
+        warned = true;
+        toast('Couldn’t save on this device. Download any strips you want to keep!', 7000);
+      }
+      return typeof fallback === 'function' ? fallback() : fallback;
+    };
     return {
-      all: () => run('readonly', (s) => s.getAll()).catch(() => []),
-      add: (rec) => run('readwrite', (s) => s.add(rec)).catch(() => memId++),
-      put: (rec) => run('readwrite', (s) => s.put(rec)).catch(() => {}),
-      remove: (id) => run('readwrite', (s) => s.delete(id)).catch(() => {}),
-      clear: () => run('readwrite', (s) => s.clear()).catch(() => {}),
+      all: () => run('readonly', (s) => s.getAll()).catch(failed([])),
+      add: (rec) => run('readwrite', (s) => s.add(rec)).catch(failed(() => memId++)),
+      put: (rec) => run('readwrite', (s) => s.put(rec)).catch(failed(undefined)),
+      remove: (id) => run('readwrite', (s) => s.delete(id)).catch(failed(undefined)),
+      clear: () => run('readwrite', (s) => s.clear()).catch(failed(undefined)),
     };
   })();
 
@@ -311,11 +323,12 @@
       }
       startBtn.textContent = 'Printing…';
       $('#shotLabel').textContent = 'Printing your strip…';
-      const rec = { created: Date.now(), title: state.title, bg: defaultStripColor(), stickers: [] };
+      const rec = { created: Date.now(), title: state.title, bg: defaultStripColor(), edge: defaultEdge(), stickers: [] };
       rec.photos = await Promise.all(shots.map(canvasToJpeg));
-      rec.blob = await renderStripBlob(rec, shots);
+      const out = await renderStrip(rec, shots);
+      rec.blob = out.blob;
+      setThumb(rec, out.thumb);
       rec.id = await store.add(persist(rec));
-      rec.url = URL.createObjectURL(rec.blob);
       rec._imgs = shots;
       state.strips.push(rec);
       renderGallery();
@@ -476,7 +489,57 @@
     ctx.restore();
   }
 
-  // Draws the whole strip: plain colour, photos, title + date, stickers.
+  // Edge options: a thin solid border and/or a row of tiny emojis around the margin.
+  const EDGE_COLORS = [
+    { name: 'No edge', value: null },
+    { name: 'Pink', value: '#ff8fbe' },
+    { name: 'Lilac', value: '#b49af0' },
+    { name: 'Plum', value: '#3d2470' },
+    { name: 'Mint', value: '#8fdcc8' },
+    { name: 'Butter', value: '#ffd98a' },
+    { name: 'Black', value: '#151217' },
+    { name: 'White', value: '#ffffff' },
+  ];
+  const EDGE_EMOJIS = [[], ['💖'], ['✨'], ['🌸'], ['⭐'], ['🎀'], ['🦋'], ['🍓'], ['💜', '✨'], ['🎂', '🎈']];
+  const EDGE_KEY = 'photobooth.edge';
+  function defaultEdge() {
+    try {
+      const e = JSON.parse(localStorage.getItem(EDGE_KEY) || 'null');
+      if (e && typeof e === 'object') return { color: e.color || null, emoji: Array.isArray(e.emoji) ? e.emoji : [] };
+    } catch {}
+    return { color: null, emoji: [] };
+  }
+
+  function drawEdges(ctx, edge) {
+    if (!edge) return;
+    const { w, h } = STRIP;
+    if (edge.color) {
+      const b = 10;
+      ctx.fillStyle = edge.color;
+      ctx.fillRect(0, 0, w, b);
+      ctx.fillRect(0, h - b, w, b);
+      ctx.fillRect(0, 0, b, h);
+      ctx.fillRect(w - b, 0, b, h);
+    }
+    const em = edge.emoji || [];
+    if (!em.length) return;
+    const size = 18;
+    const off = edge.color ? 21 : 16; // centre line inside the 32px margin
+    ctx.font = `${size}px ${EMOJI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    let k = 0;
+    const put = (x, y) => ctx.fillText(em[k++ % em.length], x, y + 1);
+    const nx = Math.max(1, Math.round((w - off * 2) / 34));
+    const ny = Math.max(1, Math.round((h - off * 2) / 34));
+    const sx = (w - off * 2) / nx, sy = (h - off * 2) / ny;
+    for (let i = 0; i <= nx; i++) put(off + i * sx, off);
+    for (let i = 1; i < ny; i++) put(w - off, off + i * sy);
+    for (let i = nx; i >= 0; i--) put(off + i * sx, h - off);
+    for (let i = ny - 1; i >= 1; i--) put(off, off + i * sy);
+  }
+
+  // Draws the whole strip: plain colour, photos, title + date, edges, stickers.
   function drawStrip(ctx, rec, imgs) {
     const { w, h, pad, gap, photoW, photoH, footer } = STRIP;
     const bg = rec.bg || STRIP_BG;
@@ -498,21 +561,54 @@
     ctx.fillText(formatDate(new Date(rec.created)).toUpperCase(), cx, fy + 150);
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
 
+    drawEdges(ctx, rec.edge);
     (rec.stickers || []).forEach((s) => drawSticker(ctx, s));
   }
 
-  async function renderStripBlob(rec, imgs) {
-    await ensureFonts();
+  // Small JPEG thumbnails keep the wall light on memory (full strips are ~6 MB each once decoded).
+  const THUMB_W = 300;
+  const THUMB_H = Math.round(THUMB_W * STRIP.h / STRIP.w);
+
+  function stripCanvas(rec, imgs) {
     const c = document.createElement('canvas');
     c.width = STRIP.w;
     c.height = STRIP.h;
     drawStrip(c.getContext('2d'), rec, imgs);
-    return new Promise((resolve, reject) =>
-      c.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'));
+    return c;
+  }
+  function thumbCanvas(src) {
+    const t = document.createElement('canvas');
+    t.width = THUMB_W;
+    t.height = THUMB_H;
+    const ctx = t.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, 0, 0, THUMB_W, THUMB_H);
+    return t;
+  }
+  const toBlobAsync = (c, type, q) => new Promise((resolve, reject) =>
+    c.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), type, q));
+  function toBlobSync(c, type, q) {
+    const data = c.toDataURL(type, q);
+    const bin = atob(data.slice(data.indexOf(',') + 1));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type });
   }
 
-  const canvasToJpeg = (c) => new Promise((resolve, reject) =>
-    c.toBlob((b) => (b ? resolve(b) : reject(new Error('jpeg failed'))), 'image/jpeg', 0.92));
+  // Full strip PNG + thumbnail
+  async function renderStrip(rec, imgs) {
+    await ensureFonts();
+    const c = stripCanvas(rec, imgs);
+    const [blob, thumb] = await Promise.all([toBlobAsync(c, 'image/png'), toBlobAsync(thumbCanvas(c), 'image/jpeg', 0.85)]);
+    return { blob, thumb };
+  }
+  // Same, but synchronous, so Share/Download still count as part of the tap (iPhone needs that)
+  function renderStripSync(rec, imgs) {
+    const c = stripCanvas(rec, imgs);
+    return { blob: toBlobSync(c, 'image/png'), thumb: toBlobSync(thumbCanvas(c), 'image/jpeg', 0.85) };
+  }
+
+  const canvasToJpeg = (c) => toBlobAsync(c, 'image/jpeg', 0.92);
 
   function loadBlobImage(blob) {
     return new Promise((resolve, reject) => {
@@ -523,10 +619,21 @@
       img.src = url;
     });
   }
+  async function thumbFromBlob(blob) {
+    return toBlobAsync(thumbCanvas(await loadBlobImage(blob)), 'image/jpeg', 0.85);
+  }
+  function setThumb(rec, thumb) {
+    if (rec.thumbUrl) URL.revokeObjectURL(rec.thumbUrl);
+    rec.thumb = thumb;
+    rec.thumbUrl = URL.createObjectURL(thumb);
+  }
 
-  // What gets saved in IndexedDB (no object URLs or decoded images)
+  // What gets saved in IndexedDB (no object URLs, decoded images or edit counters)
   function persist(rec) {
-    const o = { blob: rec.blob, created: rec.created, title: rec.title, photos: rec.photos, bg: rec.bg, stickers: rec.stickers };
+    const o = {
+      blob: rec.blob, thumb: rec.thumb, created: rec.created, title: rec.title,
+      photos: rec.photos, bg: rec.bg, edge: rec.edge, stickers: rec.stickers,
+    };
     if (rec.id !== undefined) o.id = rec.id;
     return o;
   }
@@ -603,11 +710,10 @@
       btn.className = 'thumb';
       btn.setAttribute('aria-label', `Open strip from ${new Date(rec.created).toLocaleTimeString()}`);
       const img = document.createElement('img');
-      img.src = rec.url;
+      if (rec.thumbUrl) img.src = rec.thumbUrl;
       img.alt = '';
-      img.loading = 'lazy';
-      img.width = STRIP.w;
-      img.height = STRIP.h;
+      img.width = THUMB_W;
+      img.height = THUMB_H;
       btn.appendChild(img);
       btn.addEventListener('click', () => openEditor(rec));
       grid.appendChild(btn);
@@ -625,26 +731,36 @@
   }
 
   /* ================= Reel rendering (shared by live reel + exports) ================= */
-  const imgCache = new Map();
-  function loadImage(rec) {
-    if (imgCache.has(rec.id)) return imgCache.get(rec.id);
-    const p = new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = rec.url;
-    });
-    imgCache.set(rec.id, p);
-    return p;
-  }
-
+  // Strip images load lazily: only the slide on screen and the next one are kept in memory.
   async function buildSlides() {
-    await ensureFonts();
     const chrono = [...state.strips].sort((a, b) => a.created - b.created);
-    const imgs = await Promise.all(chrono.map(loadImage));
     const first = chrono.length ? new Date(chrono[0].created) : new Date();
-    const titleSlide = { type: 'title', title: chrono.length ? chrono[chrono.length - 1].title : state.title, date: formatDate(first), count: chrono.length };
-    return [titleSlide, ...imgs.map((img) => ({ type: 'strip', img }))];
+    const slides = [
+      { type: 'title', title: chrono.length ? chrono[chrono.length - 1].title : state.title, date: formatDate(first), count: chrono.length },
+      ...chrono.map((rec) => ({ type: 'strip', rec, img: null, loading: null })),
+    ];
+    slides.load = (i) => {
+      const s = slides[i];
+      if (!s || s.type !== 'strip') return Promise.resolve();
+      if (!s.loading) {
+        const p = loadBlobImage(s.rec.blob).then((img) => { if (s.loading === p) s.img = img; }).catch(() => {});
+        s.loading = p;
+      }
+      return s.loading;
+    };
+    slides.focus = (i) => {
+      const n = slides.length;
+      const a = ((i % n) + n) % n, b = (a + 1) % n;
+      slides.load(a);
+      slides.load(b);
+      for (let k = 0; k < n; k++) {
+        const s = slides[k];
+        if (k !== a && k !== b && s.loading) { s.loading = null; s.img = null; }
+      }
+    };
+    await ensureFonts();
+    await slides.load(1);
+    return slides;
   }
 
   const REEL_PARTS = (() => {
@@ -681,7 +797,7 @@
 
   // local = ms since this slide started (negative while it is fading in)
   function drawSlide(ctx, w, h, slide, alpha, local, index) {
-    if (alpha <= 0) return;
+    if (alpha <= 0 || (slide.type === 'strip' && !slide.img)) return;
     const u = Math.min(w, h);
     const enter = backOut(clamp01((local + FADE_MS) / (FADE_MS + 350)));
     ctx.save();
@@ -748,6 +864,7 @@
     if (loop) idx = ((idx % n) + n) % n;
     else if (idx >= n) { idx = n - 1; local = SLIDE_MS / 2; }
     const nextIdx = loop ? (idx + 1) % n : idx + 1;
+    if (slides.focus) slides.focus(idx);
     const canFade = n > 1 && (loop || nextIdx < n);
     const p = canFade && local > SLIDE_MS - FADE_MS ? ease((local - (SLIDE_MS - FADE_MS)) / FADE_MS) : 0;
     drawBackground(ctx, w, h, t);
@@ -775,7 +892,7 @@
   }
 
   function reelLoop() {
-    if (!reel.open) return;
+    if (!reel.open || !reel.slides) return;
     const ctx = reel.canvas.getContext('2d');
     ctx.setTransform(reel.dpr, 0, 0, reel.dpr, 0, 0);
     drawReelFrame(ctx, reel.canvas.width / reel.dpr, reel.canvas.height / reel.dpr, reel.slides, performance.now() - reel.t0, true);
@@ -783,6 +900,7 @@
   }
 
   function reelJump(delta) {
+    if (!reel.slides) return;
     const n = reel.slides.length;
     const t = performance.now() - reel.t0;
     const cur = Math.floor(t / SLIDE_MS);
@@ -798,15 +916,17 @@
   }
 
   async function openReel() {
-    if (!state.strips.length) return;
-    reel.slides = await buildSlides();
-    reel.el.hidden = false;
-    reel.open = true;
+    if (!state.strips.length || reel.open) return;
     const el = reel.el;
+    el.hidden = false;
+    reel.open = true;
     try {
-      if (el.requestFullscreen) await el.requestFullscreen();
+      if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
       else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
     } catch {}
+    const slides = await buildSlides();
+    if (!reel.open) return;
+    reel.slides = slides;
     await nextFrame();
     sizeReelCanvas();
     reel.t0 = performance.now();
@@ -817,6 +937,7 @@
   function closeReel() {
     if (!reel.open) return;
     reel.open = false;
+    reel.slides = null;
     cancelAnimationFrame(reel.raf);
     clearTimeout(reel.idleTimer);
     reel.el.hidden = true;
@@ -894,6 +1015,7 @@
     const ctx = c.getContext('2d', { willReadFrequently: true });
     const gif = new GifEncoder(W, H);
     for (let i = 0; i < slides.length; i++) {
+      await slides.load(i);
       drawReelFrame(ctx, W, H, slides, i * SLIDE_MS + 1200, false);
       gif.addFrame(ctx.getImageData(0, 0, W, H).data, i === 0 ? 220 : 260);
       onProgress((i + 1) / slides.length);
@@ -974,26 +1096,51 @@
 
   const editorDlg = $('#editorDlg');
   const edCanvas = $('#editCanvas');
-  const ed = { rec: null, imgs: null, flat: null, sel: -1, drag: null, dirty: false, raf: 0, saving: Promise.resolve() };
+  const ed = { rec: null, flat: null, sel: -1, drag: null, raf: 0 };
   let saveTimer = 0;
+
+  // Each strip counts its edits (_ver) and which edit was last saved (_savedVer),
+  // so a slow save can never overwrite a newer one and switching strips never drops changes.
+  const isDirty = (rec) => !!rec && (rec._ver || 0) !== (rec._savedVer || 0);
+
+  function applyRender(rec, out, ver) {
+    if (rec._deleted || ver <= (rec._savedVer || 0)) return false;
+    rec._savedVer = ver;
+    rec.blob = out.blob;
+    setThumb(rec, out.thumb);
+    store.put(persist(rec));
+    renderGallery();
+    return true;
+  }
+
+  function commitEdits(rec) {
+    const imgs = rec && rec._imgs;
+    if (!imgs || !isDirty(rec)) return Promise.resolve(rec);
+    const ver = rec._ver;
+    return renderStrip(rec, imgs)
+      .then((out) => { applyRender(rec, out, ver); })
+      .catch((e) => console.error(e))
+      .then(() => rec);
+  }
 
   async function openEditor(rec) {
     ed.rec = rec;
     ed.sel = -1;
     ed.drag = null;
-    ed.dirty = false;
+    ed.flat = null;
     if (!rec.stickers) rec.stickers = [];
     if (!rec.bg) rec.bg = STRIP_BG;
-    ed.imgs = null;
-    ed.flat = null;
-    if (Array.isArray(rec.photos) && rec.photos.length === SHOTS) {
-      try { ed.imgs = rec._imgs || (rec._imgs = await Promise.all(rec.photos.map(loadBlobImage))); } catch { ed.imgs = null; }
+    if (!rec.edge) rec.edge = { color: null, emoji: [] };
+    if (!rec._imgs && Array.isArray(rec.photos) && rec.photos.length === SHOTS) {
+      try { rec._imgs = await Promise.all(rec.photos.map(loadBlobImage)); } catch { rec._imgs = null; }
     }
-    if (ed.imgs) { edCanvas.width = STRIP.w; edCanvas.height = STRIP.h; }
+    if (ed.rec !== rec) return;
+    if (rec._imgs) { edCanvas.width = STRIP.w; edCanvas.height = STRIP.h; }
     else { ed.flat = await loadBlobImage(rec.blob); edCanvas.width = ed.flat.width; edCanvas.height = ed.flat.height; }
-    editorDlg.classList.toggle('readonly', !ed.imgs);
+    editorDlg.classList.toggle('readonly', !rec._imgs);
     await ensureFonts();
     renderSwatches();
+    renderEdgeOptions();
     updateSelUI();
     $('#editorShare').hidden = !canShareFile(new File([rec.blob], stripFilename(rec), { type: 'image/png' }));
     if (!editorDlg.open) editorDlg.showModal();
@@ -1048,37 +1195,24 @@
     ed.raf = 0;
     const ctx = edCanvas.getContext('2d');
     if (ed.flat) { ctx.drawImage(ed.flat, 0, 0); return; }
-    if (!ed.imgs) return;
-    drawStrip(ctx, ed.rec, ed.imgs);
-    if (ed.sel >= 0) drawSelection(ctx, ed.rec.stickers[ed.sel]);
+    const rec = ed.rec;
+    if (!rec || !rec._imgs) return;
+    drawStrip(ctx, rec, rec._imgs);
+    if (ed.sel >= 0) drawSelection(ctx, rec.stickers[ed.sel]);
   }
   const scheduleRedraw = () => { if (!ed.raf) ed.raf = requestAnimationFrame(redraw); };
 
   function changed() {
-    ed.dirty = true;
+    const rec = ed.rec;
+    if (!rec) return;
+    rec._ver = (rec._ver || 0) + 1;
     scheduleRedraw();
     updateSelUI();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function trySave() {
       if (ed.drag) { saveTimer = setTimeout(trySave, 400); return; }
-      commitEdits();
+      commitEdits(rec);
     }, 600);
-  }
-
-  // Re-render the clean strip (no handles) and save it to the gallery.
-  function commitEdits() {
-    const rec = ed.rec, imgs = ed.imgs;
-    ed.saving = ed.saving.then(async () => {
-      if (!rec || !imgs || !ed.dirty || ed.rec !== rec) return;
-      ed.dirty = false;
-      rec.blob = await renderStripBlob(rec, imgs);
-      URL.revokeObjectURL(rec.url);
-      rec.url = URL.createObjectURL(rec.blob);
-      imgCache.delete(rec.id);
-      await store.put(persist(rec));
-      renderGallery();
-    }).catch((e) => console.error(e));
-    return ed.saving.then(() => rec);
   }
 
   function updateSelUI() {
@@ -1087,7 +1221,7 @@
   }
 
   function addSticker(s) {
-    if (!ed.imgs) return;
+    if (!ed.rec || !ed.rec._imgs) return;
     const st = ed.rec.stickers;
     const slot = st.length % SHOTS;
     s.x = STRIP.w / 2 + (Math.random() - 0.5) * STRIP.photoW * 0.5;
@@ -1105,24 +1239,58 @@
     changed();
   }
 
+  function swatchButton(label, value, pressed, onPick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = value ? 'swatch' : 'swatch none';
+    if (value) b.style.background = value;
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.setAttribute('aria-pressed', String(pressed));
+    b.addEventListener('click', onPick);
+    return b;
+  }
+
   function renderSwatches() {
     const host = $('#swatches');
     host.textContent = '';
     for (const c of STRIP_COLORS) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'swatch';
-      b.style.background = c.value;
-      b.title = c.name;
-      b.setAttribute('aria-label', `${c.name} strip`);
-      b.setAttribute('aria-pressed', String(ed.rec.bg === c.value));
-      b.addEventListener('click', () => {
+      host.appendChild(swatchButton(`${c.name} strip`, c.value, ed.rec.bg === c.value, () => {
         ed.rec.bg = c.value;
         try { localStorage.setItem(COLOR_KEY, c.value); } catch {}
         renderSwatches();
         changed();
-      });
-      host.appendChild(b);
+      }));
+    }
+  }
+
+  function setEdge(edge) {
+    ed.rec.edge = edge;
+    try { localStorage.setItem(EDGE_KEY, JSON.stringify(edge)); } catch {}
+    renderEdgeOptions();
+    changed();
+  }
+
+  function renderEdgeOptions() {
+    const edge = ed.rec.edge;
+    const colors = $('#edgeColors');
+    colors.textContent = '';
+    for (const c of EDGE_COLORS) {
+      colors.appendChild(swatchButton(c.value ? `${c.name} edge` : c.name, c.value, (edge.color || null) === c.value,
+        () => setEdge({ ...ed.rec.edge, color: c.value })));
+    }
+    const emojis = $('#edgeEmojis');
+    emojis.textContent = '';
+    const current = (edge.emoji || []).join('');
+    for (const pattern of EDGE_EMOJIS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = pattern.length ? 'edge-btn' : 'edge-btn none';
+      b.textContent = pattern.length ? pattern.join('') : 'None';
+      b.setAttribute('aria-label', pattern.length ? `${pattern.join(' ')} edge` : 'No emoji edge');
+      b.setAttribute('aria-pressed', String(pattern.join('') === current));
+      b.addEventListener('click', () => setEdge({ ...ed.rec.edge, emoji: pattern }));
+      emojis.appendChild(b);
     }
   }
 
@@ -1164,7 +1332,7 @@
   }
 
   edCanvas.addEventListener('pointerdown', (e) => {
-    if (!ed.imgs) return;
+    if (!ed.rec || !ed.rec._imgs) return;
     e.preventDefault();
     const p = toStrip(e);
     const st = ed.rec.stickers;
@@ -1228,37 +1396,44 @@
   $('#editorClose').addEventListener('click', () => editorDlg.close());
   $('#editorDone').addEventListener('click', () => editorDlg.close());
   editorDlg.addEventListener('close', () => {
+    const rec = ed.rec;
     ed.sel = -1;
     clearTimeout(saveTimer);
-    commitEdits();
+    if (!rec) return;
+    // Save, then free this strip's decoded photos unless it was reopened meanwhile
+    commitEdits(rec).then(() => {
+      if (!(editorDlg.open && ed.rec === rec)) rec._imgs = null;
+    });
   });
 
-  // Download / share the finished strip image only.
-  async function finishedStrip() {
+  // Make sure the strip image is up to date, synchronously, so Share/Download stay inside the tap.
+  function finishNow() {
+    const rec = ed.rec;
+    if (!rec) return null;
     ed.sel = -1;
     scheduleRedraw();
     clearTimeout(saveTimer);
-    return commitEdits();
+    if (isDirty(rec) && rec._imgs) applyRender(rec, renderStripSync(rec, rec._imgs), rec._ver);
+    return rec;
   }
-  $('#editorDownload').addEventListener('click', async () => {
-    const rec = await finishedStrip();
+  $('#editorDownload').addEventListener('click', () => {
+    const rec = finishNow();
     if (rec) downloadBlob(rec.blob, stripFilename(rec));
   });
-  $('#editorShare').addEventListener('click', async () => {
-    const rec = await finishedStrip();
+  $('#editorShare').addEventListener('click', () => {
+    const rec = finishNow();
     if (rec) shareFile(new File([rec.blob], stripFilename(rec), { type: 'image/png' }), rec.title);
   });
   $('#editorDelete').addEventListener('click', async () => {
     const rec = ed.rec;
     if (!rec || !confirm('Delete this strip?')) return;
-    ed.dirty = false;
+    rec._deleted = true;
     ed.rec = null;
     editorDlg.close();
-    await ed.saving;
+    rec._imgs = null;
     await store.remove(rec.id);
     state.strips = state.strips.filter((s) => s !== rec);
-    imgCache.delete(rec.id);
-    URL.revokeObjectURL(rec.url);
+    if (rec.thumbUrl) URL.revokeObjectURL(rec.thumbUrl);
     renderGallery();
   });
 
@@ -1269,9 +1444,8 @@
   $('#clearBtn').addEventListener('click', async () => {
     if (!confirm(`Delete all ${state.strips.length} strips from this device? Download any you want to keep first.`)) return;
     await store.clear();
-    state.strips.forEach((s) => URL.revokeObjectURL(s.url));
+    state.strips.forEach((s) => { s._deleted = true; if (s.thumbUrl) URL.revokeObjectURL(s.thumbUrl); });
     state.strips = [];
-    imgCache.clear();
     renderGallery();
   });
 
@@ -1331,12 +1505,26 @@
     setInterval(() => { $('#eventDate').textContent = formatDate(new Date()); }, 60000);
 
     const recs = await store.all();
-    state.strips = recs.map((r) => ({ ...r, url: URL.createObjectURL(r.blob) }));
+    state.strips = recs.map((r) => ({ ...r, thumbUrl: r.thumb ? URL.createObjectURL(r.thumb) : null }));
     renderGallery();
+    // Strips saved by older versions have no thumbnail yet: make them one at a time
+    (async () => {
+      for (const r of state.strips) {
+        if (r.thumb || r._deleted) continue;
+        try { setThumb(r, await thumbFromBlob(r.blob)); store.put(persist(r)); renderGallery(); } catch {}
+      }
+    })();
     ensureFonts();
     spawnBgConfetti();
     startCamera();
   }
+
+  // Works offline after the first visit (needs https or localhost)
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+  // Ask the browser not to clear saved strips when space runs low
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
   init();
 })();

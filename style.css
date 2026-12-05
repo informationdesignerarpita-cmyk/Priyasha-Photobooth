@@ -482,6 +482,19 @@ dialog::backdrop { background: rgba(45, 25, 85, 0.5); -webkit-backdrop-filter: b
   box-shadow: 0 2px 0 var(--plum);
 }
 .swatch[aria-pressed="true"] { outline: 3px solid var(--pink); outline-offset: 2px; }
+.swatch.none { background: #fff linear-gradient(135deg, transparent 44%, var(--danger) 44% 56%, transparent 56%); }
+.edge-grid { display: flex; flex-wrap: wrap; gap: 7px; }
+.edge-btn {
+  min-width: 46px; height: 40px; padding: 0 8px; cursor: pointer;
+  font-size: 1.15rem; line-height: 1;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  background: #fff; border: 2px solid var(--plum); border-radius: 12px;
+  box-shadow: 0 3px 0 var(--plum);
+  touch-action: manipulation;
+}
+.edge-btn.none { font-family: "Outfit", sans-serif; font-size: 0.85rem; font-weight: 700; color: var(--plum); }
+.edge-btn[aria-pressed="true"] { background: var(--lilac-100); outline: 3px solid var(--pink); outline-offset: 2px; }
+.edge-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--plum); }
 .sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 7px; }
 .sticker-btn {
   aspect-ratio: 1; padding: 0; cursor: pointer;
@@ -523,6 +536,7 @@ dialog::backdrop { background: rgba(45, 25, 85, 0.5); -webkit-backdrop-filter: b
   .sticker-btn { font-size: 1.3rem; border-radius: 10px; }
   .word-btn { font-size: 0.82rem; padding: 4px 9px; }
   .swatch { width: 28px; height: 28px; }
+  .edge-btn { min-width: 38px; height: 34px; padding: 0 5px; font-size: 0.95rem; border-radius: 10px; }
   .editor-actions .btn { flex: 1 1 100%; padding: 9px 8px; font-size: 0.9rem; white-space: normal; }
   .editor .close-x { display: none; } /* "Done" closes it on phones */
   .tools h3 { margin-right: 0; }
