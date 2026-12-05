@@ -965,10 +965,13 @@
     } catch {}
     return 'classic';
   }
-  // Film is always dark: light strip colours become a tinted film base.
+  // Film is always dark: white gives black film, other light colours a dark tint of themselves.
+  const FILM_BLACK = '#121014';
+  const FILM_X = 90; // where the photos start, inside the sprocket rail
   function stripBase(rec) {
     const bg = rec.bg || STRIP_BG;
-    return rec.frame === 'film' && !isDark(bg) ? mix(bg, '#151018', 0.84) : bg;
+    if (rec.frame !== 'film' || isDark(bg)) return bg;
+    return /^#fff(fff)?$/i.test(bg) ? FILM_BLACK : mix(bg, FILM_BLACK, 0.84);
   }
   function roundRectPath(ctx, x, y, w, h, r) {
     ctx.beginPath();
@@ -1015,32 +1018,15 @@
       return;
     }
     if (rec.frame === 'film') {
-      ctx.fillStyle = 'rgba(248, 243, 255, 0.92)';
-      const hw = 13, hh = 19, step = 34;
-      for (let y = 9; y + hh <= h - 6; y += step) {
-        roundRectPath(ctx, 9, y, hw, hh, 3.5); ctx.fill();
-        roundRectPath(ctx, w - 9 - hw, y, hw, hh, 3.5); ctx.fill();
+      // Classic film: wide black rails with big square sprocket holes, thick bars between frames.
+      const holeW = 48, holeH = 42, pitch = 66, holeX = 15;
+      const top = (h - Math.floor((h - holeH) / pitch) * pitch - holeH) / 2;
+      ctx.fillStyle = '#ffffff';
+      for (let y = top; y + holeH <= h; y += pitch) {
+        roundRectPath(ctx, holeX, y, holeW, holeH, 4); ctx.fill();
+        roundRectPath(ctx, w - holeX - holeW, y, holeW, holeH, 4); ctx.fill();
       }
-      imgs.forEach((img, i) => {
-        ctx.save();
-        roundRectPath(ctx, pad, slotY(i), photoW, photoH, 12);
-        ctx.clip();
-        ctx.drawImage(img, pad, slotY(i), photoW, photoH);
-        ctx.restore();
-      });
-      ctx.fillStyle = '#f0a83c';
-      ctx.font = `700 12px ${FONT}`;
-      ctx.textBaseline = 'middle';
-      if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
-      for (let i = 0; i < imgs.length; i++) {
-        const y = slotY(i) + photoH + gap / 2;
-        if (i === imgs.length - 1) break;
-        ctx.textAlign = 'left';
-        ctx.fillText(`${i + 1}  ▸  ${i + 1}A`, pad + 6, y);
-        ctx.textAlign = 'right';
-        ctx.fillText(`${i + 2}  ◂`, w - pad - 6, y);
-      }
-      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+      imgs.forEach((img, i) => drawCover(ctx, img, FILM_X, slotY(i) + 5, w - FILM_X * 2, photoH - 10));
       return;
     }
     imgs.forEach((img, i) => ctx.drawImage(img, pad, slotY(i), photoW, photoH));
@@ -1060,7 +1046,7 @@
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = dark ? '#ffffff' : COLORS.plum;
-    fitFont(ctx, rec.title, 800, 58, w - pad * 2 - 40, DISPLAY);
+    fitFont(ctx, rec.title, 800, 58, rec.frame === 'film' ? w - FILM_X * 2 - 24 : w - pad * 2 - 40, DISPLAY);
     ctx.fillText(rec.title, cx, fy + 102);
     ctx.fillStyle = dark ? 'rgba(255,255,255,0.72)' : COLORS.muted;
     ctx.font = `500 20px ${FONT}`;
