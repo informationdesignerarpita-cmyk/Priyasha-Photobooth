@@ -271,6 +271,139 @@
     return c;
   }
 
+  /* ================= Sounds (made with Web Audio: no files to load) ================= */
+  const SOUND_KEY = 'photobooth.sound';
+  const sfx = (() => {
+    let ac = null;
+    let noiseBuf = null;
+    let motor = null;
+    let on = true;
+    try { on = localStorage.getItem(SOUND_KEY) !== 'off'; } catch {}
+    function audio() {
+      if (!on) return null;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!ac) ac = new AC();
+      if (ac.state === 'suspended') ac.resume().catch(() => {});
+      return ac;
+    }
+    function noise(a) {
+      if (!noiseBuf) {
+        noiseBuf = a.createBuffer(1, Math.floor(a.sampleRate * 0.6), a.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      const src = a.createBufferSource();
+      src.buffer = noiseBuf;
+      return src;
+    }
+    function envelope(a, t, peak, attack, decay) {
+      const g = a.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+      g.connect(a.destination);
+      return g;
+    }
+    function click(a, t, freq, peak, decay) {
+      const n = noise(a);
+      const f = a.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = freq;
+      f.Q.value = 0.9;
+      n.connect(f);
+      f.connect(envelope(a, t, peak, 0.002, decay));
+      n.start(t);
+      n.stop(t + decay + 0.05);
+    }
+    function tone(a, t, freq, peak, dur, type = 'sine') {
+      const o = a.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, t);
+      o.connect(envelope(a, t, peak, 0.006, dur));
+      o.start(t);
+      o.stop(t + dur + 0.05);
+    }
+    return {
+      get on() { return on; },
+      set on(v) {
+        on = v;
+        try { localStorage.setItem(SOUND_KEY, v ? 'on' : 'off'); } catch {}
+        if (!v) this.stopPrint();
+      },
+      unlock() { audio(); },
+      tick(n) {
+        const a = audio(); if (!a) return;
+        tone(a, a.currentTime, n === 1 ? 1175 : 880, 0.12, 0.13);
+      },
+      // Two-part mechanical shutter: blades open (sharp click), then close (lower clack)
+      shutter() {
+        const a = audio(); if (!a) return;
+        const t = a.currentTime;
+        click(a, t, 3600, 0.55, 0.03);
+        tone(a, t, 190, 0.22, 0.045, 'triangle');
+        click(a, t + 0.07, 1700, 0.45, 0.06);
+        tone(a, t + 0.07, 105, 0.2, 0.07, 'triangle');
+      },
+      // Printer motor: whirrs in steps that match the strip sliding out
+      print(ms, steps) {
+        const a = audio(); if (!a) return;
+        this.stopPrint();
+        const t = a.currentTime, dur = ms / 1000, seg = dur / steps;
+        const o = a.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = 72;
+        const lp = a.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 520;
+        const n = noise(a);
+        n.loop = true;
+        const bp = a.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1100;
+        const g = a.createGain();
+        g.gain.value = 0;
+        o.connect(lp); lp.connect(g);
+        n.connect(bp); bp.connect(g);
+        g.connect(a.destination);
+        for (let k = 0; k < steps; k++) {
+          const s0 = t + k * seg;
+          g.gain.setTargetAtTime(0.07, s0, 0.012);
+          o.frequency.setTargetAtTime(66 + (k % 3) * 6, s0, 0.02);
+          g.gain.setTargetAtTime(0.0, s0 + seg * 0.6, 0.02);
+        }
+        o.start(t); n.start(t);
+        o.stop(t + dur + 0.3); n.stop(t + dur + 0.3);
+        motor = { g, a };
+      },
+      stopPrint() {
+        if (!motor) return;
+        const { g, a } = motor;
+        g.gain.cancelScheduledValues(a.currentTime);
+        g.gain.setTargetAtTime(0, a.currentTime, 0.02);
+        motor = null;
+      },
+      ding() {
+        const a = audio(); if (!a) return;
+        const t = a.currentTime;
+        tone(a, t, 1047, 0.11, 0.5);
+        tone(a, t + 0.11, 1319, 0.11, 0.7);
+      },
+    };
+  })();
+
+  function renderSoundBtn() {
+    const b = $('#soundBtn');
+    b.setAttribute('aria-pressed', String(sfx.on));
+    b.innerHTML = sfx.on ? '<span aria-hidden="true">🔊</span> Sound on' : '<span aria-hidden="true">🔇</span> Sound off';
+  }
+  $('#soundBtn').addEventListener('click', () => {
+    sfx.on = !sfx.on;
+    renderSoundBtn();
+    if (sfx.on) sfx.shutter();
+  });
+  renderSoundBtn();
+
   async function countdown(label) {
     const el = $('#countdown');
     const lab = $('#shotLabel');
@@ -282,6 +415,7 @@
       el.className = 'countdown';
       void el.offsetWidth;
       el.classList.add('pop', `c${Math.min(n, 3)}`);
+      sfx.tick(n);
       await sleep(1000);
     }
     el.className = 'countdown';
@@ -289,6 +423,11 @@
   }
 
   function flash() {
+    sfx.shutter();
+    const sh = $('#shutter');
+    sh.classList.remove('go');
+    void sh.offsetWidth;
+    sh.classList.add('go');
     const f = $('#flash');
     f.classList.remove('go');
     void f.offsetWidth;
@@ -299,9 +438,61 @@
     document.querySelectorAll('#dots span').forEach((d, i) => d.classList.toggle('on', i < n));
   }
 
+  /* ================= Print-out: the strip slides out of a little camera ================= */
+  $('#camName').textContent = `${NAME.replace(/'s$/i, '')} cam`;
+  async function printOut(rec) {
+    const el = $('#printer');
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { sfx.ding(); return; }
+    const img = $('#printImg');
+    const cam = el.querySelector('.cam');
+    const msg = $('#printMsg');
+    const url = URL.createObjectURL(rec.blob);
+    img.src = url;
+    try { await img.decode(); } catch {}
+    let skip;
+    const skipped = new Promise((r) => { skip = r; });
+    el.addEventListener('click', skip);
+    msg.textContent = 'Printing your strip…';
+    el.classList.remove('done');
+    el.hidden = false;
+    await nextFrame();
+    cam.classList.add('snap');
+    await Promise.race([sleep(500), skipped]);
+
+    // Stepped, like a real printer: move, pause, move, pause…
+    const DUR = 2800, STEPS = 8;
+    const pos = (k) => `translateY(${-100 + (100 * k) / STEPS}%)`;
+    const frames = [{ transform: pos(0), offset: 0, easing: 'ease-in-out' }];
+    for (let k = 1; k <= STEPS; k++) {
+      frames.push({ transform: pos(k), offset: (k - 1 + 0.6) / STEPS, easing: 'ease-in-out' });
+      frames.push({ transform: pos(k), offset: k / STEPS, easing: 'ease-in-out' });
+    }
+    cam.classList.add('printing');
+    sfx.print(DUR, STEPS);
+    const anim = img.animate(frames, { duration: DUR, fill: 'forwards' });
+    img.classList.add('developing');
+    await Promise.race([anim.finished, skipped]);
+    anim.finish();
+    sfx.stopPrint();
+    cam.classList.remove('printing', 'snap');
+    sfx.ding();
+    msg.textContent = 'Ta‑da! ✨';
+    el.classList.add('done');
+    await Promise.race([sleep(900), skipped]);
+
+    el.removeEventListener('click', skip);
+    el.hidden = true;
+    el.classList.remove('done');
+    img.classList.remove('developing');
+    anim.cancel();
+    img.removeAttribute('src');
+    URL.revokeObjectURL(url);
+  }
+
   async function runSession() {
     if (state.busy) return;
     state.busy = true;
+    sfx.unlock(); // browsers only allow sound after a tap
     const startBtn = $('#startBtn');
     startBtn.disabled = true;
     $('#flipBtn').disabled = true;
@@ -323,7 +514,7 @@
       }
       startBtn.textContent = 'Printing…';
       $('#shotLabel').textContent = 'Printing your strip…';
-      const rec = { created: Date.now(), title: state.title, bg: defaultStripColor(), edge: defaultEdge(), stickers: [] };
+      const rec = { created: Date.now(), title: state.title, bg: defaultStripColor(), frame: defaultFrame(), edge: defaultEdge(), stickers: [] };
       rec.photos = await Promise.all(shots.map(canvasToJpeg));
       const out = await renderStrip(rec, shots);
       rec.blob = out.blob;
@@ -332,7 +523,8 @@
       rec._imgs = shots;
       state.strips.push(rec);
       renderGallery();
-      await burst();
+      await printOut(rec);
+      burst();
       openEditor(rec);
     } catch (err) {
       console.error(err);
@@ -535,7 +727,7 @@
   function mix(hex, other, t) {
     const a = parseInt(hex.slice(1), 16), b = parseInt(other.slice(1), 16);
     const ch = (s) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t);
-    return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+    return '#' + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
   }
   const isWhite = (hex) => /^#fff(fff)?$/i.test(hex);
   // A partner colour for two-tone styles (white, unless the edge itself is white)
@@ -729,14 +921,109 @@
     ctx.restore();
   }
 
+  // Frames: how the four photos sit on the strip.
+  const FRAMES = [
+    { id: 'classic', name: 'Classic' },
+    { id: 'polaroid', name: 'Polaroid' },
+    { id: 'film', name: 'Film strip' },
+  ];
+  const FRAME_KEY = 'photobooth.frame';
+  function defaultFrame() {
+    try {
+      const f = localStorage.getItem(FRAME_KEY);
+      if (FRAMES.some((x) => x.id === f)) return f;
+    } catch {}
+    return 'classic';
+  }
+  // Film is always dark: light strip colours become a tinted film base.
+  function stripBase(rec) {
+    const bg = rec.bg || STRIP_BG;
+    return rec.frame === 'film' && !isDark(bg) ? mix(bg, '#151018', 0.84) : bg;
+  }
+  function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  // Draws img to fill the box, cropping the overflow (like CSS object-fit: cover).
+  function drawCover(ctx, img, x, y, w, h) {
+    const iw = img.width, ih = img.height;
+    const k = Math.max(w / iw, h / ih);
+    const sw = w / k, sh = h / k;
+    ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
+  }
+
+  function drawPhotos(ctx, rec, imgs) {
+    const { w, h, pad, gap, photoW, photoH } = STRIP;
+    const slotY = (i) => pad + i * (photoH + gap);
+    if (rec.frame === 'polaroid') {
+      const cw = 612, ch = 486, m = 20, chin = 70;
+      imgs.forEach((img, i) => {
+        ctx.save();
+        ctx.translate(w / 2, slotY(i) + photoH / 2);
+        ctx.rotate([-0.018, 0.014, -0.01, 0.017][i % 4]);
+        ctx.shadowColor = 'rgba(30, 18, 60, 0.28)';
+        ctx.shadowBlur = 16;
+        ctx.shadowOffsetY = 6;
+        ctx.fillStyle = '#fffdf8';
+        ctx.fillRect(-cw / 2, -ch / 2, cw, ch);
+        ctx.shadowColor = 'transparent';
+        drawCover(ctx, img, -cw / 2 + m, -ch / 2 + m, cw - m * 2, ch - m - chin);
+        ctx.fillStyle = 'rgba(0,0,0,0.06)';
+        ctx.fillRect(-cw / 2 + m, -ch / 2 + m, cw - m * 2, 2);
+        ctx.font = `26px ${EMOJI_FONT}`;
+        ctx.fillStyle = '#c9b6f0';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('♡', cw / 2 - m - 4, ch / 2 - chin / 2);
+        ctx.restore();
+      });
+      return;
+    }
+    if (rec.frame === 'film') {
+      ctx.fillStyle = 'rgba(248, 243, 255, 0.92)';
+      const hw = 13, hh = 19, step = 34;
+      for (let y = 9; y + hh <= h - 6; y += step) {
+        roundRectPath(ctx, 9, y, hw, hh, 3.5); ctx.fill();
+        roundRectPath(ctx, w - 9 - hw, y, hw, hh, 3.5); ctx.fill();
+      }
+      imgs.forEach((img, i) => {
+        ctx.save();
+        roundRectPath(ctx, pad, slotY(i), photoW, photoH, 12);
+        ctx.clip();
+        ctx.drawImage(img, pad, slotY(i), photoW, photoH);
+        ctx.restore();
+      });
+      ctx.fillStyle = '#f0a83c';
+      ctx.font = `700 12px ${FONT}`;
+      ctx.textBaseline = 'middle';
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
+      for (let i = 0; i < imgs.length; i++) {
+        const y = slotY(i) + photoH + gap / 2;
+        if (i === imgs.length - 1) break;
+        ctx.textAlign = 'left';
+        ctx.fillText(`${i + 1}  ▸  ${i + 1}A`, pad + 6, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(`${i + 2}  ◂`, w - pad - 6, y);
+      }
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+      return;
+    }
+    imgs.forEach((img, i) => ctx.drawImage(img, pad, slotY(i), photoW, photoH));
+  }
+
   // Draws the whole strip: plain colour, photos, title + date, edges, stickers.
   function drawStrip(ctx, rec, imgs) {
     const { w, h, pad, gap, photoW, photoH, footer } = STRIP;
-    const bg = rec.bg || STRIP_BG;
+    const bg = stripBase(rec);
     const dark = isDark(bg);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
-    imgs.forEach((img, i) => ctx.drawImage(img, pad, pad + i * (photoH + gap), photoW, photoH));
+    drawPhotos(ctx, rec, imgs);
 
     const fy = h - footer;
     const cx = w / 2;
@@ -822,7 +1109,7 @@
   function persist(rec) {
     const o = {
       blob: rec.blob, thumb: rec.thumb, created: rec.created, title: rec.title,
-      photos: rec.photos, bg: rec.bg, edge: rec.edge, stickers: rec.stickers,
+      photos: rec.photos, bg: rec.bg, frame: rec.frame, edge: rec.edge, stickers: rec.stickers,
     };
     if (rec.id !== undefined) o.id = rec.id;
     return o;
@@ -1320,6 +1607,7 @@
     ed.flat = null;
     if (!rec.stickers) rec.stickers = [];
     if (!rec.bg) rec.bg = STRIP_BG;
+    if (!rec.frame) rec.frame = 'classic';
     rec.edge = normalizeEdge(rec.edge);
     if (!rec._imgs && Array.isArray(rec.photos) && rec.photos.length === SHOTS) {
       try { rec._imgs = await Promise.all(rec.photos.map(loadBlobImage)); } catch { rec._imgs = null; }
@@ -1330,6 +1618,7 @@
     editorDlg.classList.toggle('readonly', !rec._imgs);
     await ensureFonts();
     renderSwatches();
+    renderFrames();
     renderEdgeOptions();
     updateSelUI();
     $('#editorShare').hidden = !canShareFile(new File([rec.blob], stripFilename(rec), { type: 'image/png' }));
@@ -1449,6 +1738,7 @@
         ed.rec.bg = c.value;
         try { localStorage.setItem(COLOR_KEY, c.value); } catch {}
         renderSwatches();
+        renderFrames();
         renderEdgeOptions();
         changed();
       }));
@@ -1460,6 +1750,40 @@
     try { localStorage.setItem(EDGE_KEY, JSON.stringify(edge)); } catch {}
     renderEdgeOptions();
     changed();
+  }
+
+  // Frame buttons preview the top of this very strip in each frame.
+  function renderFrames() {
+    const host = $('#frameStyles');
+    host.textContent = '';
+    for (const f of FRAMES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'style-btn';
+      if (ed.rec._imgs) {
+        const c = document.createElement('canvas');
+        const W = 96, H = 64, k = 2;
+        c.width = W * k; c.height = H * k;
+        const x = c.getContext('2d');
+        x.scale((W * k) / STRIP.w, (W * k) / STRIP.w);
+        drawStrip(x, { ...ed.rec, frame: f.id, stickers: [] }, ed.rec._imgs);
+        c.setAttribute('aria-hidden', 'true');
+        b.appendChild(c);
+      }
+      const label = document.createElement('span');
+      label.textContent = f.name;
+      b.appendChild(label);
+      b.setAttribute('aria-label', `${f.name} frame`);
+      b.setAttribute('aria-pressed', String(ed.rec.frame === f.id));
+      b.addEventListener('click', () => {
+        ed.rec.frame = f.id;
+        try { localStorage.setItem(FRAME_KEY, f.id); } catch {}
+        renderFrames();
+        renderEdgeOptions();
+        changed();
+      });
+      host.appendChild(b);
+    }
   }
 
   // Each style button shows a little preview of the corner of the strip.
@@ -1486,7 +1810,7 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'style-btn';
-      if (st.id !== 'none') b.appendChild(edgePreview(st.id, edge.color || EDGE_DEFAULT_COLOR, ed.rec.bg || STRIP_BG));
+      if (st.id !== 'none') b.appendChild(edgePreview(st.id, edge.color || EDGE_DEFAULT_COLOR, stripBase(ed.rec)));
       else { const n = document.createElement('i'); n.textContent = '∅'; n.setAttribute('aria-hidden', 'true'); b.appendChild(n); }
       const label = document.createElement('span');
       label.textContent = st.name;

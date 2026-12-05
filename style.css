@@ -210,8 +210,19 @@ h1 {
   100% { opacity: 0; transform: scale(0.9); }
 }
 
-.flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 4; }
-.flash.go { animation: flash 0.45s ease-out; }
+/* Shutter blades snap shut and open on each photo */
+.shutter { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+.shutter i {
+  position: absolute; left: -2%; right: -2%; height: 52%;
+  background: linear-gradient(#2a1b48, #1b1230); transform: translateY(-101%);
+}
+.shutter i:last-child { bottom: 0; transform: translateY(101%); }
+.shutter.go i:first-child { animation: bladeTop 0.26s cubic-bezier(.5,0,.5,1); }
+.shutter.go i:last-child { animation: bladeBottom 0.26s cubic-bezier(.5,0,.5,1); }
+@keyframes bladeTop { 0%, 100% { transform: translateY(-101%); } 40%, 55% { transform: translateY(0); } }
+@keyframes bladeBottom { 0%, 100% { transform: translateY(101%); } 40%, 55% { transform: translateY(0); } }
+.flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 5; }
+.flash.go { animation: flash 0.45s ease-out 0.1s; }
 @keyframes flash { 0% { opacity: 0.95; } 100% { opacity: 0; } }
 
 .dots {
@@ -632,3 +643,110 @@ dialog::backdrop { background: rgba(45, 25, 85, 0.5); -webkit-backdrop-filter: b
 }
 
 @media (hover: none) { .kbd-hint { display: none; } }
+
+/* ---------- Header actions ---------- */
+.top-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+#soundBtn[aria-pressed="false"] { opacity: 0.8; }
+
+/* ---------- Print-out camera ---------- */
+.printer {
+  --sw: min(30vw, 17vh, 170px);              /* strip width */
+  --cw: calc(var(--sw) * 2.4);               /* camera width */
+  --ch: calc(var(--cw) / 1.55);              /* camera height */
+  position: fixed; inset: 0; z-index: 60;
+  display: flex; flex-direction: column; align-items: center;
+  padding-top: max(4vh, 18px);
+  background: rgba(228, 214, 246, 0.86);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  cursor: pointer;
+  animation: fadeIn 0.25s ease-out;
+}
+.printer[hidden] { display: none; }
+@keyframes fadeIn { from { opacity: 0; } }
+.printer-scene { position: relative; width: var(--cw); height: calc(var(--ch) + var(--sw) * 3.15); }
+
+.cam {
+  position: absolute; inset: 0 0 auto 0; height: var(--ch); z-index: 2;
+  background: linear-gradient(180deg, #fffdfd 0%, #f1e8fc 55%, #dfcff6 100%);
+  border: 3px solid var(--plum); border-radius: 30px 30px 24px 24px;
+  box-shadow: 0 8px 0 var(--plum), inset 0 4px 0 #fff, inset 0 -12px 0 rgba(61, 36, 112, 0.07);
+  animation: camIn 0.45s cubic-bezier(.2,1.4,.4,1);
+}
+@keyframes camIn { from { transform: translateY(-40px) scale(0.9); opacity: 0; } }
+.cam > span { position: absolute; display: block; }
+.cam-button {
+  top: -15px; right: 16%; width: 18%; height: 15px; z-index: -1;
+  background: var(--pink); border: 3px solid var(--plum); border-bottom: 0; border-radius: 10px 10px 0 0;
+  transition: transform 0.12s;
+}
+.cam.snap .cam-button { transform: translateY(6px); }
+.cam-stripe {
+  top: 0; bottom: 0; left: 50%; width: 20%; transform: translateX(-50%);
+  background: linear-gradient(90deg, var(--pink) 0 25%, var(--butter) 25% 50%, var(--mint) 50% 75%, var(--lilac-300, #c9b6f0) 75%);
+  border-left: 3px solid var(--plum); border-right: 3px solid var(--plum);
+}
+.cam-flash {
+  top: 11%; left: 7%; width: 25%; height: 21%;
+  background: repeating-linear-gradient(90deg, #fff 0 5px, #ece2fa 5px 8px);
+  border: 3px solid var(--plum); border-radius: 9px;
+}
+.cam.snap .cam-flash { animation: camFlash 0.5s ease-out; }
+@keyframes camFlash { 0% { background: #fff; box-shadow: 0 0 0 0 #fff; } 30% { box-shadow: 0 0 60px 30px #fff; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.cam-finder {
+  top: 11%; right: 8%; width: 13%; aspect-ratio: 1;
+  background: radial-gradient(circle at 35% 35%, #a08ad8, #2a1b48 70%);
+  border: 3px solid var(--plum); border-radius: 9px;
+}
+.cam-lens {
+  left: 50%; top: 46%; width: 48%; aspect-ratio: 1; transform: translate(-50%, -50%);
+  background: #fbf8ff; border: 3px solid var(--plum); border-radius: 50%;
+  box-shadow: 0 5px 0 var(--plum), inset 0 -6px 0 rgba(61, 36, 112, 0.1);
+}
+.cam-lens > span {
+  position: absolute; inset: 13%; border-radius: 50%; border: 3px solid var(--plum);
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255,255,255,0.9) 0 7%, transparent 8%),
+    radial-gradient(circle at 62% 66%, rgba(255,143,190,0.55) 0 5%, transparent 6%),
+    radial-gradient(circle, #120b22 0 34%, #3d2470 35% 44%, #1b1230 45% 70%, #5a4390 71%);
+}
+.cam.snap .cam-lens > span { animation: lensWink 0.35s ease-in-out; }
+@keyframes lensWink { 50% { transform: scale(0.88); } }
+.cam-name {
+  left: 5%; top: 39%; width: 21%; text-align: center; line-height: 1.35;
+  font: 800 clamp(0.42rem, 1.15vh, 0.62rem) "Outfit", sans-serif;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--plum); opacity: 0.7;
+}
+.cam-slot {
+  left: 50%; bottom: 6%; width: calc(var(--sw) + 18px); height: 11px; transform: translateX(-50%);
+  background: #1b1230; border-radius: 6px; box-shadow: inset 0 3px 5px rgba(0, 0, 0, 0.6);
+}
+.cam.printing { animation: camBuzz 0.11s linear infinite; }
+@keyframes camBuzz { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(0.6px, -0.5px); } 75% { transform: translate(-0.6px, 0.4px); } }
+
+.print-out {
+  position: absolute; z-index: 1; left: 50%; transform: translateX(-50%);
+  top: calc(var(--ch) * 0.94 - 8px);
+  width: var(--sw); height: calc(var(--sw) * 3.15 + 8px);
+  overflow: hidden; padding: 0 6px 8px; box-sizing: content-box;
+}
+.print-out img {
+  display: block; width: 100%; height: auto;
+  transform: translateY(-100%);
+  box-shadow: 0 6px 14px rgba(61, 36, 112, 0.25);
+}
+.print-out img.developing { animation: develop 4s ease-out forwards; }
+@keyframes develop {
+  0% { filter: sepia(0.4) saturate(0.15) brightness(1.55) contrast(0.6) blur(1.5px); }
+  100% { filter: none; }
+}
+.printer.done .print-out img { animation: none; filter: none; }
+.printer.done .print-out { animation: stripPop 0.5s cubic-bezier(.2,1.6,.4,1); }
+@keyframes stripPop { 50% { transform: translateX(-50%) scale(1.04) rotate(-1.5deg); } }
+.print-msg {
+  margin: 14px 0 0; font: 800 clamp(1.1rem, 3vh, 1.6rem) "Bricolage Grotesque", sans-serif; color: var(--plum);
+  position: absolute; bottom: max(5vh, 22px); left: 0; right: 0; text-align: center;
+}
+.print-skip {
+  position: absolute; bottom: max(2vh, 8px); left: 0; right: 0; margin: 0;
+  text-align: center; font-size: 0.8rem; color: var(--plum); opacity: 0.55;
+}

@@ -21,9 +21,12 @@
       <h1 id="eventTitle">Priyasha's 28th</h1>
       <p class="date-pill" id="eventDate"></p>
     </div>
-    <button class="btn soft small" id="editBtn" type="button" aria-label="Edit event title">
-      <span aria-hidden="true">✎</span> Edit title
-    </button>
+    <div class="top-actions">
+      <button class="btn soft small" id="soundBtn" type="button" aria-pressed="true"><span aria-hidden="true">🔊</span> Sound on</button>
+      <button class="btn soft small" id="editBtn" type="button" aria-label="Edit event title">
+        <span aria-hidden="true">✎</span> Edit title
+      </button>
+    </div>
   </header>
 
   <main class="layout">
@@ -44,6 +47,7 @@
         </div>
         <div class="shot-label" id="shotLabel" hidden></div>
         <div class="countdown" id="countdown" aria-live="assertive"><b id="countNum"></b></div>
+        <div class="shutter" id="shutter" aria-hidden="true"><i></i><i></i></div>
         <div class="flash" id="flash"></div>
         <div class="dots" id="dots" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       </div>
@@ -115,6 +119,8 @@
         <h3>Decorate</h3>
         <p class="muted small-text readonly-note">This strip was made before decorating was added, so it can only be downloaded.</p>
         <div class="tools-edit">
+          <p class="tool-label">Frame</p>
+          <div class="style-grid" id="frameStyles"></div>
           <p class="tool-label">Strip colour</p>
           <div class="swatches" id="swatches"></div>
           <p class="tool-label">Edge style</p>
@@ -181,6 +187,24 @@
     <button class="reel-close" id="reelClose" type="button" aria-label="Close reel">×</button>
     <button class="reel-nav prev" id="reelPrev" type="button" aria-label="Previous">‹</button>
     <button class="reel-nav next" id="reelNext" type="button" aria-label="Next">›</button>
+  </div>
+
+  <!-- Print-out: the new strip slides out of a little camera -->
+  <div class="printer" id="printer" hidden>
+    <div class="printer-scene">
+      <div class="cam" aria-hidden="true">
+        <span class="cam-button"></span>
+        <span class="cam-stripe"></span>
+        <span class="cam-flash"></span>
+        <span class="cam-finder"></span>
+        <span class="cam-lens"><span></span></span>
+        <span class="cam-name" id="camName">Priyasha cam</span>
+        <span class="cam-slot"></span>
+      </div>
+      <div class="print-out"><img id="printImg" alt=""></div>
+    </div>
+    <p class="print-msg" role="status" id="printMsg">Printing your strip…</p>
+    <p class="print-skip">tap to skip</p>
   </div>
 
   <canvas class="confetti-burst" id="burst" aria-hidden="true"></canvas>

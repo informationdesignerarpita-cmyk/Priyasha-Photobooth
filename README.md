@@ -31,6 +31,7 @@ The camera only works on an **https** link, which both of these give you.
 
 - **Edit title:** tap *Edit title* in the top corner. "Priyasha's" stays fixed and you only change the occasion (28th, Graduation, Wedding…). The title shows on the page and on every new strip, and the browser remembers it for next time. Strips you already took keep the title they were made with. To change the fixed name itself, edit `NAME` at the top of `app.js`.
 - **Decorate:** after the four photos, the strip opens in *Decorate*. Tap a sticker to add it, drag it to move, drag the ↻ corner to resize and rotate, and tap × (or *Remove sticker*) to delete it. Pick a plain strip colour from the swatches; the last colour picked becomes the default for new strips.
+- **Frames:** in *Decorate*, choose *Classic*, *Polaroid* (tilted instant-photo cards) or *Film strip* (dark film with sprocket holes; light strip colours become a tinted film). The last frame picked becomes the default.
 - **Edges:** in *Decorate*, pick an *Edge style* (solid, lace, glitter, flowers, pearls, polka, ric-rac, stitch, candy stripe or checker), an *Edge colour* (including gold and silver), and/or *Edge emojis* that run all the way round the strip. The last edge picked becomes the default for new strips. Tap any strip on the wall to decorate it again later.
 - **Download or share:** *Download strip* saves just the finished strip as a PNG, with its stickers and colour. On phones the *Share* button opens the share sheet (WhatsApp, Photos and so on).
 - **Gallery:** strips are saved in the browser on that device, so they survive a refresh. Use *Clear gallery* to start fresh for a new event. If the device can't save (private browsing, storage full) a message says so, so download the strips you want to keep. Safari can clear saved data from sites you haven't visited in a while, so download favourites after the party.
@@ -39,6 +40,7 @@ The camera only works on an **https** link, which both of these give you.
 - **Export reel:**
   - **Video** has smooth fades. It records in real time (about 3 seconds per strip) and saves as MP4 in Safari and newer Chrome, or as WebM elsewhere.
   - **GIF** loops everywhere and is a simpler slideshow.
+- **Camera feel:** each photo plays a beep countdown and a shutter click, with shutter blades and a flash. After the fourth photo the strip prints out of a little camera and develops (tap to skip). Use *Sound on/off* at the top to mute; it's remembered.
 - **Keyboard:** Space starts the booth, which is handy with a laptop.
 
 ## Two ways to run it
