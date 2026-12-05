@@ -318,7 +318,7 @@ h2 {
 .thumb:hover { transform: rotate(0deg) scale(1.06); z-index: 2; }
 .thumb img {
   display: block; width: 100%; height: auto;
-  border-radius: 8px;
+  border-radius: 0;
   border: 2px solid var(--plum);
   box-shadow: 4px 5px 0 rgba(61, 36, 112, 0.85);
 }
@@ -392,7 +392,7 @@ dialog::backdrop { background: rgba(45, 25, 85, 0.5); -webkit-backdrop-filter: b
 .strip-dlg img {
   display: block; margin: 10px auto 16px;
   max-width: 100%; max-height: 60dvh; width: auto;
-  border-radius: 10px;
+  border-radius: 0;
   border: 2px solid var(--plum);
   box-shadow: 6px 6px 0 var(--plum);
   transform: rotate(-1.5deg);

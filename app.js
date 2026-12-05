@@ -7,9 +7,10 @@
   const SHOTS = 4;
   const COUNT_FROM = 3;
 
-  // Strip geometry (px). Photos are 4:3, each sitting in a white frame.
-  const STRIP = { w: 720, pad: 36, gap: 26, frame: 12, photoW: 624, photoH: 468, footer: 250 };
-  STRIP.h = STRIP.pad + SHOTS * (STRIP.photoH + STRIP.frame * 2) + (SHOTS - 1) * STRIP.gap + STRIP.footer;
+  // Strip geometry (px). Photos are 4:3, square corners, even margins.
+  const STRIP = { w: 720, pad: 32, gap: 18, photoW: 656, photoH: 492, footer: 210 };
+  STRIP.h = STRIP.pad + SHOTS * STRIP.photoH + (SHOTS - 1) * STRIP.gap + STRIP.footer;
+  const STRIP_BG = '#ffffff'; // the strip's single plain colour
 
   // Reel timing (ms)
   const SLIDE_MS = 2800;
@@ -405,59 +406,34 @@
   /* ================= Strip composition ================= */
   async function composeStrip(shots, title, date) {
     await ensureFonts();
-    const { w, h, pad, gap, frame, photoW, photoH, footer } = STRIP;
+    const { w, h, pad, gap, photoW, photoH, footer } = STRIP;
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     const ctx = c.getContext('2d');
 
-    // Lilac background sprinkled with confetti
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#f3eafe');
-    g.addColorStop(1, '#ddc9f7');
-    ctx.fillStyle = g;
+    // One plain colour, square corners: a classic booth strip, ready for stickers.
+    ctx.fillStyle = STRIP_BG;
     ctx.fillRect(0, 0, w, h);
-    const rnd = seeded(date.getTime() % 2147483647);
-    const kinds = ['dot', 'bar', 'star', 'dot', 'ring'];
-    for (let i = 0; i < 110; i++) {
-      drawPiece(ctx, kinds[Math.floor(rnd() * kinds.length)], rnd() * w, rnd() * h,
-        5 + rnd() * 7, rnd() * Math.PI * 2, CONFETTI[Math.floor(rnd() * CONFETTI.length)], 0.95);
-    }
 
-    // Photos in white frames
-    const outerW = photoW + frame * 2, outerH = photoH + frame * 2;
     shots.forEach((shot, i) => {
-      const y = pad + i * (outerH + gap);
-      ctx.save();
-      ctx.shadowColor = 'rgba(61,36,112,0.3)';
-      ctx.shadowBlur = 18;
-      ctx.shadowOffsetY = 6;
-      ctx.fillStyle = '#fff';
-      roundRectPath(ctx, pad, y, outerW, outerH, 18);
-      ctx.fill();
-      ctx.restore();
-      ctx.save();
-      roundRectPath(ctx, pad + frame, y + frame, photoW, photoH, 10);
-      ctx.clip();
-      ctx.drawImage(shot, pad + frame, y + frame, photoW, photoH);
-      ctx.restore();
+      ctx.drawImage(shot, pad, pad + i * (photoH + gap), photoW, photoH);
     });
 
-    // Stickers on the frame corners
-    const step = outerH + gap;
-    drawPiece(ctx, 'heart', pad + 14, pad + 14, 30, -0.3, COLORS.pink, 1, true);
-    drawPiece(ctx, 'star', w - pad - 8, pad + step + 26, 28, 0.15, COLORS.butter, 1, true);
-    drawPiece(ctx, 'star', pad + 4, pad + step * 2 + outerH * 0.62, 20, 0, COLORS.mint, 1, true);
-    drawPiece(ctx, 'heart', w - pad - 16, pad + step * 3 + outerH - 12, 28, 0.35, COLORS.lilac, 1, true);
-
-    // Footer: title + date pill
+    // Footer: title, then the date in small spaced capitals
     const fy = h - footer;
     const cx = w / 2;
+    ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    const tw = popTitle(ctx, title, cx, fy + 122, 74, w - pad * 2 - 90, 0.06);
-    drawPiece(ctx, 'star', cx - tw / 2 - 30, fy + 72, 16, 0, COLORS.butter, 1, true);
-    drawPiece(ctx, 'star', cx + tw / 2 + 28, fy + 102, 11, 0, COLORS.pink, 1, true);
-    pill(ctx, formatDate(date), cx, fy + 176, `600 24px ${FONT}`, COLORS.plum, '#fff', 22, 46, 0);
+    ctx.fillStyle = COLORS.plum;
+    fitFont(ctx, title, 800, 58, w - pad * 2 - 40, DISPLAY);
+    ctx.fillText(title, cx, fy + 102);
+
+    ctx.fillStyle = COLORS.muted;
+    ctx.font = `500 20px ${FONT}`;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+    ctx.fillText(formatDate(date).toUpperCase(), cx, fy + 150);
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
 
     return new Promise((resolve, reject) =>
       c.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'));
@@ -659,14 +635,14 @@
       const b = Math.max(2, u * 0.005);
       const off = u * 0.014;
       ctx.fillStyle = COLORS.plum;
-      roundRectPath(ctx, -dw / 2 + off, -dh / 2 + off, dw, dh, u * 0.012);
+      roundRectPath(ctx, -dw / 2 + off, -dh / 2 + off, dw, dh, 0);
       ctx.fill();
       ctx.save();
-      roundRectPath(ctx, -dw / 2, -dh / 2, dw, dh, u * 0.012);
+      roundRectPath(ctx, -dw / 2, -dh / 2, dw, dh, 0);
       ctx.clip();
       ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
       ctx.restore();
-      roundRectPath(ctx, -dw / 2, -dh / 2, dw, dh, u * 0.012);
+      roundRectPath(ctx, -dw / 2, -dh / 2, dw, dh, 0);
       ctx.lineWidth = b;
       ctx.strokeStyle = COLORS.plum;
       ctx.stroke();
