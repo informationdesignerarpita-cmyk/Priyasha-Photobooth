@@ -439,10 +439,11 @@
   }
 
   /* ================= Print-out: the strip slides out of a little camera ================= */
-  $('#camName').textContent = `${NAME.replace(/'s$/i, '')} cam`;
+  $('#camName').textContent = NAME.replace(/'s$/i, '').toUpperCase();
   async function printOut(rec) {
     const el = $('#printer');
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { sfx.ding(); return; }
+    // With "reduce motion" on, the camera still appears but the strip simply fades in.
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const img = $('#printImg');
     const cam = el.querySelector('.cam');
     const msg = $('#printMsg');
@@ -457,7 +458,23 @@
     el.hidden = false;
     await nextFrame();
     cam.classList.add('snap');
+    if (!calm) el.classList.add('flash');
     await Promise.race([sleep(500), skipped]);
+    el.classList.remove('flash');
+    if (calm) {
+      const fade = img.animate([{ transform: 'none', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 900, fill: 'forwards' });
+      await Promise.race([sleep(1600), skipped]);
+      sfx.ding();
+      msg.textContent = 'Ta‑da! ✨';
+      await Promise.race([sleep(1000), skipped]);
+      el.removeEventListener('click', skip);
+      el.hidden = true;
+      cam.classList.remove('snap');
+      fade.cancel();
+      img.removeAttribute('src');
+      URL.revokeObjectURL(url);
+      return;
+    }
 
     // Stepped, like a real printer: move, pause, move, pause…
     const DUR = 2800, STEPS = 8;
